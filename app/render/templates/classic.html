@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Prescription — Classic</title>
+  <style>
+    @page {
+      size: A4;
+      margin: 15mm;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: "Liberation Sans", "DejaVu Sans", Arial, sans-serif;
+      color: #0f172a;
+      font-size: 10.5pt;
+      line-height: 1.45;
+      background: #ffffff;
+    }
+    @media screen {
+      body {
+        padding: 20px 26px;
+      }
+      .page {
+        min-height: auto !important;
+      }
+    }
+    .page {
+      width: 100%;
+      min-height: 257mm;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .header {
+      border-bottom: 2px solid #1e293b;
+      padding-bottom: 10px;
+      margin-bottom: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+    }
+    .clinic-name {
+      font-family: Georgia, "DejaVu Serif", serif;
+      font-size: 15pt;
+      font-weight: 700;
+      color: #0f172a;
+      margin: 0 0 2px 0;
+    }
+    .doctor-name {
+      font-size: 11pt;
+      font-weight: 700;
+      margin: 0;
+      color: #1e293b;
+    }
+    .doctor-meta {
+      font-size: 8.8pt;
+      color: #475569;
+      margin-top: 2px;
+    }
+    .rx-date {
+      text-align: right;
+      font-size: 9.5pt;
+      color: #334155;
+      white-space: nowrap;
+    }
+    .rx-symbol {
+      font-family: Georgia, "DejaVu Serif", serif;
+      font-size: 20pt;
+      font-weight: 700;
+      color: #0f172a;
+      line-height: 1;
+      margin-bottom: 4px;
+    }
+    .patient-strip {
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      padding: 7px 10px;
+      margin-bottom: 12px;
+      font-size: 9.5pt;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px;
+    }
+    .patient-strip span strong {
+      color: #334155;
+    }
+    .section-block {
+      margin-bottom: 11px;
+    }
+    .section-label {
+      font-size: 8.8pt;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #475569;
+      margin-bottom: 3px;
+    }
+    table.meds {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 4px;
+      margin-bottom: 14px;
+      font-size: 9.5pt;
+    }
+    table.meds th {
+      background: #e2e8f0;
+      color: #0f172a;
+      text-align: left;
+      padding: 6px 8px;
+      border: 1px solid #cbd5e1;
+      font-weight: 700;
+      font-size: 8.8pt;
+    }
+    table.meds td {
+      padding: 6px 8px;
+      border: 1px solid #cbd5e1;
+      vertical-align: top;
+    }
+    {% if for_preview %}
+    tr.uncertain-preview {
+      background-color: #fef3c7;
+    }
+    {% endif %}
+    .verify-tag {
+      display: inline-block;
+      font-size: 7.8pt;
+      font-weight: 700;
+      color: #92400e;
+      margin-left: 4px;
+    }
+    .notes-box {
+      border-left: 3px solid #94a3b8;
+      padding: 5px 10px;
+      background: #f8fafc;
+      font-size: 9pt;
+      color: #334155;
+      margin-top: 8px;
+    }
+    .footer {
+      border-top: 1px solid #cbd5e1;
+      padding-top: 8px;
+      margin-top: 18px;
+      font-size: 8pt;
+      color: #64748b;
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <div>
+      <header class="header">
+        <div>
+          {% if structured_header.raw_lines %}
+            {% for line in structured_header.raw_lines %}
+              <div class="{% if loop.first %}clinic-name{% else %}doctor-meta{% endif %}">{{ line }}</div>
+            {% endfor %}
+          {% endif %}
+          {% if structured_header.clinic %}
+            <div class="clinic-name">{{ structured_header.clinic }}</div>
+          {% endif %}
+          {% if structured_header.doctor_line %}
+            <div class="doctor-name">{{ structured_header.doctor_line }}</div>
+          {% endif %}
+          {% if structured_header.meta_line %}
+            <div class="doctor-meta">{{ structured_header.meta_line }}</div>
+          {% endif %}
+        </div>
+        <div class="rx-date">
+          <div class="rx-symbol">℞</div>
+          {% if rx.date %}<div><strong>Date:</strong> {{ rx.date }}</div>{% endif %}
+        </div>
+      </header>
+
+      {% if rx.patient.name or rx.patient.age or rx.patient.sex or rx.patient.weight or rx.patient.id_no %}
+      <section class="patient-strip">
+        {% if rx.patient.name %}<span><strong>Patient:</strong> {{ rx.patient.name }}</span>{% endif %}
+        {% if rx.patient.age %}<span><strong>Age:</strong> {{ rx.patient.age }}</span>{% endif %}
+        {% if rx.patient.sex %}<span><strong>Sex:</strong> {{ rx.patient.sex }}</span>{% endif %}
+        {% if rx.patient.weight %}<span><strong>Weight:</strong> {{ rx.patient.weight }}</span>{% endif %}
+        {% if rx.patient.id_no %}<span><strong>{{ rx.patient.id_label or "ID No." }}:</strong> {{ rx.patient.id_no }}</span>{% endif %}
+      </section>
+      {% endif %}
+
+      {% if rx.clinical_findings %}
+      <section class="section-block">
+        <div class="section-label">Clinical Notes</div>
+        {% for line in rx.clinical_findings %}
+          <div>{{ line }}</div>
+        {% endfor %}
+      </section>
+      {% endif %}
+
+      {% if rx.diagnosis %}
+      <section class="section-block">
+        <div class="section-label">Diagnosis</div>
+        <div>{{ rx.diagnosis }}</div>
+      </section>
+      {% endif %}
+
+      <section class="section-block">
+        <div class="section-label">Medications</div>
+        {% if rx.medicines %}
+        <table class="meds">
+          <thead>
+            <tr>
+              <th style="width: 5%;">#</th>
+              <th style="width: 28%;">Medicine</th>
+              <th style="width: 18%;">Dose &amp; Form</th>
+              <th style="width: 17%;">Frequency</th>
+              <th style="width: 12%;">Duration</th>
+              <th style="width: 20%;">Instructions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for med in rx.medicines %}
+            <tr class="{% if for_preview and med.uncertain %}uncertain-preview{% endif %}">
+              <td>{{ loop.index }}</td>
+              <td>
+                <strong>{{ format_med_title(med) }}</strong>
+                {% if med.uncertain %}<span class="verify-tag">(verify)</span>{% endif %}
+              </td>
+              <td>{{ format_med_dose(med) }}</td>
+              <td>{{ med.frequency or "—" }}</td>
+              <td>{{ med.duration or "—" }}</td>
+              <td>{{ med.instructions or "—" }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% else %}
+        <div style="color: #64748b; font-size: 9.5pt;">No medications recorded.</div>
+        {% endif %}
+      </section>
+
+      {% if rx.investigations %}
+      <section class="section-block">
+        <div class="section-label">Investigations</div>
+        <div>{{ rx.investigations | join(", ") }}</div>
+      </section>
+      {% endif %}
+
+      {% if rx.advice %}
+      <section class="section-block">
+        <div class="section-label">Advice</div>
+        <div>{{ rx.advice }}</div>
+      </section>
+      {% endif %}
+
+      {% if rx.follow_up %}
+      <section class="section-block">
+        <div class="section-label">Follow-up</div>
+        <div>{{ rx.follow_up }}</div>
+      </section>
+      {% endif %}
+
+      {% if rx.unreadable_notes %}
+      <section class="notes-box">
+        <strong>Transcription Notes:</strong> {{ rx.unreadable_notes | join("; ") }}
+      </section>
+      {% endif %}
+    </div>
+
+    <footer class="footer">
+      <span>Generated by MediScan</span>
+      <span>{{ disclaimer }}</span>
+    </footer>
+  </div>
+</body>
+</html>

@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Prescription — Exact As Written</title>
+  <style>
+    @page {
+      size: A4;
+      margin: 15mm;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: "Liberation Sans", "DejaVu Sans", Arial, sans-serif;
+      color: #111827;
+      font-size: 10.5pt;
+      line-height: 1.35;
+      background: #ffffff;
+    }
+    @media screen {
+      body {
+        padding: 18px 24px 20px;
+      }
+      .page {
+        min-height: auto !important;
+      }
+    }
+    .page {
+      width: 100%;
+      min-height: 257mm;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid #9ca3af;
+      margin-bottom: 8px;
+    }
+    .header-lines {
+      font-size: 10pt;
+      line-height: 1.3;
+    }
+    .header-lines .first-line {
+      font-weight: 700;
+      font-size: 11.5pt;
+    }
+    .date-col {
+      font-size: 9.5pt;
+      white-space: nowrap;
+      text-align: right;
+    }
+    .patient-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      padding-bottom: 6px;
+      margin-bottom: 10px;
+      border-bottom: 1px solid #d1d5db;
+      font-size: 10pt;
+    }
+    .rx-symbol {
+      font-family: Georgia, "DejaVu Serif", serif;
+      font-size: 14pt;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+    .doc-flow {
+      width: 100%;
+    }
+    .doc-line {
+      margin: 0 0 2px 0;
+      line-height: 1.35;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .doc-spacer {
+      height: 8px;
+    }
+    table.rx-group {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 4px 0 8px 0;
+    }
+    table.rx-group td.rx-group-label {
+      width: 96px;
+      vertical-align: middle;
+      text-align: right;
+      padding: 2px 8px 2px 0;
+      font-size: 9.5pt;
+      font-weight: 600;
+      color: #374151;
+    }
+    table.rx-group td.rx-group-brace {
+      width: 22px;
+      vertical-align: middle;
+      text-align: center;
+      font-family: Georgia, "DejaVu Serif", serif;
+      font-weight: 400;
+      color: #374151;
+      line-height: 0.9;
+      padding: 0 2px;
+    }
+    table.rx-group td.rx-group-lines {
+      vertical-align: middle;
+      border-left: 1px solid #cbd5e1;
+      padding: 2px 0 2px 10px;
+    }
+    .align-left { text-align: left; }
+    .align-center { text-align: center; }
+    .align-right { text-align: right; }
+    .size-xs { font-size: 8.5pt; }
+    .size-sm { font-size: 9.5pt; }
+    .size-md { font-size: 10.5pt; }
+    .size-lg { font-size: 13pt; }
+    .weight-bold { font-weight: 700; }
+    .indent-1 { padding-left: 18px; }
+    .indent-2 { padding-left: 36px; }
+    .indent-3 { padding-left: 54px; }
+    .indent-4 { padding-left: 72px; }
+    .indent-5 { padding-left: 90px; }
+    .indent-6 { padding-left: 108px; }
+    {% if for_preview %}
+    .uncertain-preview {
+      background-color: #fef3c7;
+      padding: 2px 6px;
+      border-radius: 3px;
+    }
+    {% endif %}
+    .notes-line {
+      margin-top: 10px;
+      padding-top: 6px;
+      border-top: 1px dashed #d1d5db;
+      font-size: 8.8pt;
+      color: #4b5563;
+    }
+    .footer {
+      border-top: 1px solid #d1d5db;
+      padding-top: 6px;
+      margin-top: 16px;
+      font-size: 7.8pt;
+      color: #6b7280;
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <div>
+      {% if rx.document_blocks %}
+      <section class="doc-flow">
+        {%- for item in plain_flow_items -%}
+          {%- if item.type == "group" -%}
+            <table class="rx-group">
+              <tr>
+                <td class="rx-group-label">{{ item.label }}</td>
+                <td class="rx-group-brace" style="font-size: {{ item.brace_pt }}pt;">{</td>
+                <td class="rx-group-lines">
+                  {%- for blk in item.blocks -%}
+                    {%- if blk.text.strip() == "" -%}
+                      <div class="doc-spacer"></div>
+                    {%- else -%}
+                      <div class="doc-line align-{{ blk.align }} size-{{ blk.size }}{% if blk.bold %} weight-bold{% endif %}{% if blk.indent > 0 %} indent-{{ blk.indent }}{% endif %}">{{ blk.text }}</div>
+                    {%- endif -%}
+                  {%- endfor -%}
+                </td>
+              </tr>
+            </table>
+          {%- else -%}
+            {%- set blk = item.block -%}
+            {%- if blk.text.strip() == "" -%}
+              <div class="doc-spacer"></div>
+            {%- else -%}
+              <div class="doc-line align-{{ blk.align }} size-{{ blk.size }}{% if blk.bold %} weight-bold{% endif %}{% if blk.indent > 0 %} indent-{{ blk.indent }}{% endif %}">{{ blk.text }}</div>
+            {%- endif -%}
+          {%- endif -%}
+        {%- endfor -%}
+      </section>
+      {% else %}
+        {% if header_lines or rx.date %}
+        <header class="header">
+          <div class="header-lines">
+            {%- for line in header_lines -%}
+              <div class="{% if loop.first %}first-line{% endif %}">{{ line }}</div>
+            {%- endfor -%}
+          </div>
+          {% if rx.date %}
+            <div class="date-col">Date: {{ rx.date }}</div>
+          {% endif %}
+        </header>
+        {% endif %}
+
+        {% if rx.patient.name or rx.patient.age or rx.patient.sex or rx.patient.weight or rx.patient.id_no %}
+        <section class="patient-row">
+          {% if rx.patient.name %}<span><strong>Name:</strong> {{ rx.patient.name }}</span>{% endif %}
+          {% if rx.patient.age or rx.patient.sex %}
+            <span><strong>Age/Sex:</strong> {{ rx.patient.age or "" }}{% if rx.patient.age and rx.patient.sex %}/{% endif %}{{ rx.patient.sex or "" }}</span>
+          {% endif %}
+          {% if rx.patient.weight %}<span><strong>Weight:</strong> {{ rx.patient.weight }}</span>{% endif %}
+          {% if rx.patient.id_no %}<span><strong>{{ rx.patient.id_label or "ID No." }}:</strong> {{ rx.patient.id_no }}</span>{% endif %}
+        </section>
+        {% endif %}
+
+        <div class="rx-symbol">℞</div>
+
+        <section class="doc-flow">
+          {%- if plain_body_lines -%}
+            {%- for line in plain_body_lines -%}
+              {%- if line.strip() == "" -%}
+                <div class="doc-spacer"></div>
+              {%- else -%}
+                <div class="doc-line">{{ line }}</div>
+              {%- endif -%}
+            {%- endfor -%}
+          {%- else -%}
+            <div style="color: #6b7280;">No prescription text recorded.</div>
+          {%- endif -%}
+        </section>
+      {% endif %}
+
+      {% set uncertain_meds = rx.medicines | selectattr("uncertain") | list %}
+      {% if uncertain_meds %}
+      <div class="notes-line {% if for_preview %}uncertain-preview{% endif %}">
+        <strong>Verify:</strong>
+        {% for med in uncertain_meds %}{{ format_med_title(med) }} (verify){% if not loop.last %}, {% endif %}{% endfor %}
+      </div>
+      {% endif %}
+
+      {% if rx.unreadable_notes %}
+      <div class="notes-line">
+        <strong>Notes:</strong> {{ rx.unreadable_notes | join("; ") }}
+      </div>
+      {% endif %}
+    </div>
+
+    <footer class="footer">
+      <span>Generated by MediScan</span>
+      <span>{{ disclaimer }}</span>
+    </footer>
+  </div>
+</body>
+</html>
