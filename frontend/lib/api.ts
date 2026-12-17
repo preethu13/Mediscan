@@ -1,6 +1,15 @@
 import { demoBackend } from './demo-backend'
 import { buildPreviewHtml } from './demo-preview'
-import type { ExportFormat, HealthResponse, JobDetail, JobSummary, Prescription, TemplateName } from './types'
+import type {
+  CustomTemplateConfig,
+  ExportFormat,
+  HealthResponse,
+  JobDetail,
+  JobSummary,
+  Prescription,
+  SavedCustomTemplate,
+  TemplateName,
+} from './types'
 
 export class ApiError extends Error {
   status: number
@@ -50,10 +59,32 @@ export function createApi(demo: boolean) {
       deleteJob: demoBackend.deleteJob,
       originalUrl: (id: string, _page?: number) => demoBackend.originalUrl(id),
       thumbnailUrl: (id: string) => demoBackend.originalUrl(id),
-      preview: (id: string, template: TemplateName, _v: number) => ({
-        srcDoc: buildPreviewHtml(demoBackend.rx(id), template),
+      preview: (
+        id: string,
+        template: TemplateName,
+        _v: number,
+        customTemplateId?: string | null,
+      ) => ({
+        srcDoc: buildPreviewHtml(
+          demoBackend.rx(id),
+          template,
+          template === 'custom' ? demoBackend.customTemplateSnapshot(customTemplateId) : undefined,
+        ),
       }),
-      download: async (_id: string, _format: ExportFormat, _template: TemplateName) => {
+      getCustomTemplate: demoBackend.getCustomTemplate,
+      saveCustomTemplate: demoBackend.saveCustomTemplate,
+      resetCustomTemplate: demoBackend.resetCustomTemplate,
+      listSavedTemplates: demoBackend.listSavedTemplates,
+      createSavedTemplate: demoBackend.createSavedTemplate,
+      updateSavedTemplate: demoBackend.updateSavedTemplate,
+      deleteSavedTemplate: demoBackend.deleteSavedTemplate,
+      uploadTemplateImage: demoBackend.uploadTemplateImage,
+      download: async (
+        _id: string,
+        _format: ExportFormat,
+        _template: TemplateName,
+        _customTemplateId?: string | null,
+      ) => {
         throw new ApiError(0, 'demo', 'Downloads need the live backend — demo mode can only preview.')
       },
     }
@@ -67,19 +98,60 @@ export function createApi(demo: boolean) {
       form.append('file', file)
       return request<{ job_id: string }>('/api/jobs', { method: 'POST', body: form })
     },
-    patchJob: (id: string, body: { edited_json?: Prescription; template?: TemplateName }) =>
-      request<JobDetail>(`/api/jobs/${id}`, json('PATCH', body)),
+    patchJob: (
+      id: string,
+      body: { edited_json?: Prescription; template?: TemplateName; custom_template_id?: string | null },
+    ) => request<JobDetail>(`/api/jobs/${id}`, json('PATCH', body)),
     retryJob: (id: string) => request<{ job_id: string }>(`/api/jobs/${id}/retry`, json('POST')),
     deleteJob: (id: string) => request<{ deleted: boolean; job_id: string }>(`/api/jobs/${id}`, json('DELETE')),
     originalUrl: (id: string, page?: number) =>
       page === undefined ? `/api/jobs/${id}/original` : `/api/jobs/${id}/original?page=${page}`,
     thumbnailUrl: (id: string) => `/api/jobs/${id}/original?page=0`,
-    preview: (id: string, template: TemplateName, v: number) => ({
-      src: `/api/jobs/${id}/preview?template=${template}&v=${v}`,
-    }),
-    download: async (id: string, format: ExportFormat, template: TemplateName) => {
+    preview: (
+      id: string,
+      template: TemplateName,
+      v: number,
+      customTemplateId?: string | null,
+    ) => {
+      const extra =
+        template === 'custom' && customTemplateId
+          ? `&custom_template_id=${encodeURIComponent(customTemplateId)}`
+          : ''
+      return {
+        src: `/api/jobs/${id}/preview?template=${template}&v=${v}${extra}`,
+      }
+    },
+    getCustomTemplate: () => request<CustomTemplateConfig>('/api/templates/custom'),
+    saveCustomTemplate: (body: CustomTemplateConfig) =>
+      request<CustomTemplateConfig>('/api/templates/custom', json('PUT', body)),
+    resetCustomTemplate: () => request<CustomTemplateConfig>('/api/templates/custom', json('DELETE')),
+    listSavedTemplates: () => request<SavedCustomTemplate[]>('/api/templates/custom/saved'),
+    createSavedTemplate: (body: CustomTemplateConfig) =>
+      request<SavedCustomTemplate>('/api/templates/custom/saved', json('POST', body)),
+    updateSavedTemplate: (id: string, body: CustomTemplateConfig) =>
+      request<SavedCustomTemplate>(`/api/templates/custom/saved/${id}`, json('PUT', body)),
+    deleteSavedTemplate: (id: string) =>
+      request<{ deleted: boolean; id: string }>(`/api/templates/custom/saved/${id}`, json('DELETE')),
+    uploadTemplateImage: (file: File, kind: 'logo' | 'banner') => {
+      const form = new FormData()
+      form.append('file', file)
+      return request<{ data_url: string }>(`/api/templates/custom/upload-image?kind=${kind}`, {
+        method: 'POST',
+        body: form,
+      })
+    },
+    download: async (
+      id: string,
+      format: ExportFormat,
+      template: TemplateName,
+      customTemplateId?: string | null,
+    ) => {
+      const extra =
+        template === 'custom' && customTemplateId
+          ? `&custom_template_id=${encodeURIComponent(customTemplateId)}`
+          : ''
       const a = document.createElement('a')
-      a.href = `/api/jobs/${id}/download?format=${format}&template=${template}`
+      a.href = `/api/jobs/${id}/download?format=${format}&template=${template}${extra}`
       a.rel = 'noopener'
       document.body.appendChild(a)
       a.click()

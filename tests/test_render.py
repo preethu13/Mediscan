@@ -1,5 +1,6 @@
 """Tests for HTML, PDF, DOCX, and JPEG renderers across both templates."""
 
+import base64
 from io import BytesIO
 
 import pymupdf
@@ -17,7 +18,16 @@ from app.render.html import (
 )
 from app.render.image import render_prescription_jpeg
 from app.render.pdf import render_prescription_pdf
-from app.schemas import Doctor, DocumentBlock, Medicine, Patient, Prescription, TemplateName
+from app.schemas import (
+    CustomSectionConfig,
+    CustomTemplateConfig,
+    Doctor,
+    DocumentBlock,
+    Medicine,
+    Patient,
+    Prescription,
+    TemplateName,
+)
 
 
 def _build_15_med_prescription() -> Prescription:
@@ -59,7 +69,7 @@ def _build_15_med_prescription() -> Prescription:
     )
 
 
-@pytest.mark.parametrize("template", ["plain", "classic", "modern"])
+@pytest.mark.parametrize("template", ["plain", "classic", "modern", "custom"])
 @pytest.mark.parametrize("rx_factory", [Prescription, _build_15_med_prescription])
 def test_render_all_formats_empty_and_15_meds(
     template: TemplateName,
@@ -203,3 +213,80 @@ def test_classic_and_modern_show_doctor_fields_alongside_raw_header() -> None:
         joined = "\n".join(p.text for p in parsed.paragraphs)
         assert "THE WHITE TUSK" in joined
         assert "Dr. Priya Mehta" in joined
+
+
+def _make_png_data_url(color: tuple[int, int, int] = (11, 122, 117)) -> str:
+    buf = BytesIO()
+    Image.new("RGB", (48, 48), color=color).save(buf, format="PNG")
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def test_custom_template_logo_banner_reordering_and_hidden_sections() -> None:
+    rx = _build_15_med_prescription()
+    logo_url = _make_png_data_url((11, 122, 117))
+    banner_url = _make_png_data_url((30, 64, 175))
+    cfg = CustomTemplateConfig(
+        name="Heart Centre Pad",
+        clinic_title="City Heart Centre",
+        subtitle="Cardiac & Metabolic Care",
+        doctor_line="Dr. Kavita Sen, DM Cardiology",
+        contact_line="Reg 9912 · +91-98765-43210",
+        footer_note="Open Mon-Sat 9AM to 6PM",
+        signature_text="Dr. Kavita Sen",
+        logo_data_url=logo_url,
+        banner_data_url=banner_url,
+        header_align="split",
+        logo_position="left",
+        logo_size_px=72,
+        accent_color="#7C3AED",
+        font_family="serif",
+        medicines_style="list",
+        use_rx_header_fallback=False,
+        sections=[
+            CustomSectionConfig(id="header", label="Clinic Header", visible=True),
+            CustomSectionConfig(id="diagnosis", label="Clinical Impressions", visible=True),
+            CustomSectionConfig(id="medicines", label="Prescribed Drugs", visible=True),
+            CustomSectionConfig(id="patient", label="Patient Info", visible=True),
+            CustomSectionConfig(id="advice", label="Advice", visible=False),
+            CustomSectionConfig(id="signature", label="Signature", visible=True),
+        ],
+    )
+
+    html = render_prescription_html(rx, template="custom", for_preview=True, custom_config=cfg)
+    assert "City Heart Centre" in html
+    assert "Cardiac &amp; Metabolic Care" in html
+    assert "Dr. Kavita Sen, DM Cardiology" in html
+    assert "Open Mon-Sat 9AM to 6PM" in html
+    assert banner_url in html
+    assert logo_url in html
+    assert "#7C3AED" in html
+    assert html.index("Clinical Impressions") < html.index("Prescribed Drugs")
+    assert "Drink warm water and avoid cold beverages." not in html
+
+    pdf_bytes = render_prescription_pdf(rx, template="custom", custom_config=cfg)
+    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        assert doc.page_count >= 1
+        assert len(doc.load_page(0).get_images()) >= 2
+    finally:
+        doc.close()
+
+    docx_bytes = render_prescription_docx(rx, template="custom", custom_config=cfg)
+    parsed = Document(BytesIO(docx_bytes))
+    all_text = "\n".join(p.text for p in parsed.paragraphs)
+    table_text = "\n".join(
+        cell.text for tbl in parsed.tables for row in tbl.rows for cell in row.cells
+    )
+    assert "City Heart Centre" in table_text
+    assert "Clinical Impressions:" in all_text
+    assert "PRESCRIBED DRUGS" in all_text
+    assert all_text.index("Clinical Impressions:") < all_text.index("PRESCRIBED DRUGS")
+    assert "Open Mon-Sat 9AM to 6PM" in all_text
+    assert "Dr. Kavita Sen" in all_text
+    assert "Drink warm water and avoid cold beverages." not in all_text
+    assert len(parsed.inline_shapes) >= 1
+
+    jpg_bytes = render_prescription_jpeg(rx, template="custom", custom_config=cfg)
+    with Image.open(BytesIO(jpg_bytes)) as img:
+        assert img.format == "JPEG"
+        assert img.width > 100

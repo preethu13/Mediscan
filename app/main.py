@@ -19,7 +19,7 @@ from app.config import Settings, get_settings
 from app.db import create_db_engine, init_db, recover_stuck_jobs
 from app.errors import ApiError
 from app.extractors.base import Extractor
-from app.routers import exports, health, jobs
+from app.routers import exports, health, jobs, templates
 from app.schemas import ErrorDetail
 from app.services.retention import cleanup_expired_jobs, retention_loop
 from app.storage.base import Storage, get_storage
@@ -79,7 +79,7 @@ def create_app(
         CORSMiddleware,
         allow_origins=[],
         allow_credentials=False,
-        allow_methods=["GET", "POST", "PATCH", "DELETE"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["Content-Type"],
     )
 
@@ -138,6 +138,7 @@ def create_app(
     app.include_router(health.router)
     app.include_router(jobs.router)
     app.include_router(exports.router)
+    app.include_router(templates.router)
 
     if _FRONTEND_OUT_DIR.is_dir():
         app.mount(

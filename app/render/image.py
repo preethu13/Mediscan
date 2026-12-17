@@ -3,7 +3,7 @@
 import pymupdf
 
 from app.render.pdf import render_prescription_pdf
-from app.schemas import Prescription, TemplateName
+from app.schemas import CustomTemplateConfig, Prescription, TemplateName
 
 
 def render_prescription_jpeg(
@@ -11,9 +11,14 @@ def render_prescription_jpeg(
     template: TemplateName = "classic",
     dpi: int = 150,
     quality: int = 90,
+    custom_config: CustomTemplateConfig | None = None,
 ) -> bytes:
     """Render page 1 of the prescription PDF to JPEG bytes."""
-    pdf_bytes = render_prescription_pdf(prescription, template=template)
+    pdf_bytes = render_prescription_pdf(
+        prescription,
+        template=template,
+        custom_config=custom_config,
+    )
     doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
     try:
         if doc.page_count < 1:

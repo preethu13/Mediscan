@@ -1,5 +1,6 @@
 """DOCX prescription renderer using python-docx."""
 
+import base64
 from io import BytesIO
 
 from docx import Document
@@ -8,6 +9,7 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Inches, Mm, Pt, RGBColor
+from PIL import Image
 
 from app.render.html import (
     DISCLAIMER_TEXT,
@@ -18,7 +20,7 @@ from app.render.html import (
     format_med_dose,
     format_med_title,
 )
-from app.schemas import Prescription, TemplateName
+from app.schemas import CustomTemplateConfig, Prescription, TemplateName
 
 
 def _set_cell_shading(cell: object, fill_hex: str) -> None:
@@ -239,13 +241,447 @@ def _render_plain_docx(prescription: Prescription) -> bytes:
     return buf.getvalue()
 
 
+def _hex_to_rgb(hex_color: str) -> RGBColor:
+    cleaned = hex_color.strip().lstrip("#")
+    if len(cleaned) == 6:
+        try:
+            return RGBColor(int(cleaned[0:2], 16), int(cleaned[2:4], 16), int(cleaned[4:6], 16))
+        except ValueError:
+            pass
+    return RGBColor(0x0B, 0x7A, 0x75)
+
+
+def _decode_data_url_png(data_url: str | None) -> BytesIO | None:
+    """Decode a PNG/JPEG/WEBP data URL into PNG bytes safe for python-docx."""
+    if not data_url or "," not in data_url:
+        return None
+    try:
+        _, b64_part = data_url.split(",", 1)
+        raw = base64.b64decode(b64_part)
+        with Image.open(BytesIO(raw)) as img:
+            out = BytesIO()
+            img.save(out, format="PNG")
+            out.seek(0)
+            return out
+    except Exception:
+        return None
+
+
+def _render_custom_docx(prescription: Prescription, cfg: CustomTemplateConfig) -> bytes:
+    """Render a Prescription into DOCX using the doctor's CustomTemplateConfig."""
+    doc = Document()
+    section = doc.sections[0]
+    section.page_width = Mm(210)
+    section.page_height = Mm(297)
+    section.top_margin = Mm(14)
+    section.bottom_margin = Mm(16)
+    section.left_margin = Mm(15)
+    section.right_margin = Mm(15)
+
+    font_name = "Georgia" if cfg.font_family == "serif" else "Calibri"
+    accent = _hex_to_rgb(cfg.accent_color)
+    header_fill = cfg.accent_color.lstrip("#").upper()
+    if len(header_fill) != 6:
+        header_fill = "0B7A75"
+    ink = RGBColor(0x0F, 0x17, 0x2A)
+    muted = RGBColor(0x64, 0x74, 0x8B)
+    white = RGBColor(0xFF, 0xFF, 0xFF)
+
+    normal_style = doc.styles["Normal"]
+    normal_style.font.name = font_name
+    normal_style.font.size = Pt(10.5)
+
+    fallback = cfg.use_rx_header_fallback
+    doc_info = prescription.doctor
+    eff_clinic = (
+        cfg.clinic_title
+        or (doc_info.clinic if fallback else None)
+        or (prescription.raw_header[0] if fallback and prescription.raw_header else None)
+        or ""
+    )
+    eff_subtitle = (
+        cfg.subtitle
+        or (
+            " | ".join(prescription.raw_header[1:])
+            if fallback
+            and not cfg.clinic_title
+            and not doc_info.clinic
+            and len(prescription.raw_header) > 1
+            else ""
+        )
+    )
+    eff_doctor = cfg.doctor_line or (
+        f"{doc_info.name}, {doc_info.qualification}"
+        if fallback and doc_info.name and doc_info.qualification
+        else (doc_info.name if fallback and doc_info.name else "")
+    )
+    contact_parts: list[str] = []
+    if fallback:
+        if doc_info.address:
+            contact_parts.append(doc_info.address)
+        if doc_info.phone:
+            contact_parts.append(doc_info.phone)
+        if doc_info.registration_no:
+            contact_parts.append(f"Reg: {doc_info.registration_no}")
+    eff_contact = cfg.contact_line or " | ".join(contact_parts)
+
+    def _add_sec_title(label: str) -> None:
+        if not label.strip():
+            return
+        p = doc.add_paragraph()
+        p.paragraph_format.space_before = Pt(6)
+        p.paragraph_format.space_after = Pt(2)
+        r = p.add_run(label.upper())
+        r.bold = True
+        r.font.name = font_name
+        r.font.size = Pt(9.5)
+        r.font.color.rgb = accent
+
+    for sec in cfg.sections:
+        if not sec.visible:
+            continue
+
+        if sec.id == "header":
+            banner_io = _decode_data_url_png(cfg.banner_data_url)
+            if banner_io is not None:
+                bp = doc.add_paragraph()
+                bp.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                bp.paragraph_format.space_after = Pt(6)
+                bp.add_run().add_picture(banner_io, width=Inches(6.8))
+
+            logo_io = _decode_data_url_png(cfg.logo_data_url)
+            logo_w = Inches(min(max(cfg.logo_size_px, 28), 140) / 96.0)
+            date_str = f"Date: {prescription.date}" if prescription.date else ""
+
+            if cfg.header_align == "center" or cfg.logo_position == "center":
+                if logo_io is not None:
+                    lp = doc.add_paragraph()
+                    lp.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                    lp.paragraph_format.space_after = Pt(4)
+                    lp.add_run().add_picture(logo_io, width=logo_w)
+                for txt, sz, bold, clr in [
+                    (eff_clinic, 16, True, accent),
+                    (eff_subtitle, 9.5, False, muted),
+                    (eff_doctor, 10.5, True, ink),
+                    (eff_contact, 9, False, muted),
+                    (date_str, 9, True, ink),
+                ]:
+                    if txt:
+                        cp = doc.add_paragraph()
+                        cp.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                        cp.paragraph_format.space_after = Pt(2)
+                        cr = cp.add_run(txt)
+                        cr.bold = bold
+                        cr.font.name = font_name
+                        cr.font.size = Pt(sz)
+                        cr.font.color.rgb = clr
+            else:
+                cols = 1
+                has_logo = logo_io is not None
+                has_right_split = cfg.header_align == "split"
+                if has_logo:
+                    cols += 1
+                if has_right_split:
+                    cols += 1
+                tbl = doc.add_table(rows=1, cols=cols)
+                tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
+                cells = tbl.rows[0].cells
+                col_idx = 0
+                if has_logo and cfg.logo_position == "left" and logo_io is not None:
+                    lp = cells[col_idx].paragraphs[0]
+                    lp.paragraph_format.space_after = Pt(0)
+                    lp.add_run().add_picture(logo_io, width=logo_w)
+                    cells[col_idx].vertical_alignment = WD_ALIGN_VERTICAL.CENTER
+                    col_idx += 1
+
+                main_cell = cells[col_idx]
+                main_cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
+                mp = main_cell.paragraphs[0]
+                mp.paragraph_format.space_after = Pt(2)
+                if eff_clinic:
+                    mr = mp.add_run(eff_clinic)
+                    mr.bold = True
+                    mr.font.name = font_name
+                    mr.font.size = Pt(16)
+                    mr.font.color.rgb = accent
+                if eff_subtitle:
+                    sp = main_cell.add_paragraph()
+                    sp.paragraph_format.space_after = Pt(2)
+                    sr = sp.add_run(eff_subtitle)
+                    sr.font.name = font_name
+                    sr.font.size = Pt(9.5)
+                    sr.font.color.rgb = muted
+                if not has_right_split:
+                    for txt, sz, bold, clr in [
+                        (eff_doctor, 10.5, True, ink),
+                        (eff_contact, 9, False, muted),
+                        (date_str, 9, True, ink),
+                    ]:
+                        if txt:
+                            xp = main_cell.add_paragraph()
+                            xp.paragraph_format.space_after = Pt(1)
+                            xr = xp.add_run(txt)
+                            xr.bold = bold
+                            xr.font.name = font_name
+                            xr.font.size = Pt(sz)
+                            xr.font.color.rgb = clr
+                col_idx += 1
+
+                if has_right_split:
+                    rc = cells[col_idx]
+                    rc.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
+                    first = True
+                    for txt, sz, bold, clr in [
+                        (eff_doctor, 10.5, True, ink),
+                        (eff_contact, 9, False, muted),
+                        (date_str, 9, True, ink),
+                    ]:
+                        if txt:
+                            rp = rc.paragraphs[0] if first else rc.add_paragraph()
+                            first = False
+                            rp.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+                            rp.paragraph_format.space_after = Pt(1)
+                            rr = rp.add_run(txt)
+                            rr.bold = bold
+                            rr.font.name = font_name
+                            rr.font.size = Pt(sz)
+                            rr.font.color.rgb = clr
+                    col_idx += 1
+
+                if has_logo and cfg.logo_position == "right" and logo_io is not None:
+                    lp = cells[col_idx].paragraphs[0]
+                    lp.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+                    lp.paragraph_format.space_after = Pt(0)
+                    lp.add_run().add_picture(logo_io, width=logo_w)
+                    cells[col_idx].vertical_alignment = WD_ALIGN_VERTICAL.CENTER
+
+            div_p = doc.add_paragraph()
+            div_p.paragraph_format.space_before = Pt(2)
+            div_p.paragraph_format.space_after = Pt(6)
+            p_bdr = OxmlElement("w:pBdr")
+            btm = OxmlElement("w:bottom")
+            btm.set(qn("w:val"), "single")
+            btm.set(qn("w:sz"), "12")
+            btm.set(qn("w:color"), header_fill)
+            p_bdr.append(btm)
+            div_p._p.get_or_add_pPr().append(p_bdr)
+
+        elif sec.id == "patient":
+            pat = prescription.patient
+            patient_parts: list[str] = []
+            if pat.name:
+                patient_parts.append(f"Patient: {pat.name}")
+            if pat.age:
+                patient_parts.append(f"Age: {pat.age}")
+            if pat.sex:
+                patient_parts.append(f"Sex: {pat.sex}")
+            if pat.weight:
+                patient_parts.append(f"Weight: {pat.weight}")
+            if pat.id_no:
+                patient_parts.append(f"{pat.id_label or 'ID No.'}: {pat.id_no}")
+            if prescription.date:
+                patient_parts.append(f"Date: {prescription.date}")
+            if patient_parts:
+                _add_sec_title(sec.label)
+                p = doc.add_paragraph()
+                p.paragraph_format.space_after = Pt(6)
+                r = p.add_run("   •   ".join(patient_parts))
+                r.bold = True
+                r.font.name = font_name
+                r.font.size = Pt(10)
+
+        elif sec.id == "clinical_findings" and prescription.clinical_findings:
+            _add_label_value(
+                doc,
+                sec.label or "Clinical Notes",
+                "\n".join(prescription.clinical_findings),
+                font_name,
+                accent,
+            )
+
+        elif sec.id == "diagnosis" and prescription.diagnosis:
+            _add_label_value(
+                doc,
+                sec.label or "Diagnosis",
+                prescription.diagnosis,
+                font_name,
+                accent,
+            )
+
+        elif sec.id == "medicines":
+            _add_sec_title(sec.label or "Rx — Medications")
+            if prescription.medicines:
+                if cfg.medicines_style == "list":
+                    for idx, med in enumerate(prescription.medicines, start=1):
+                        mp = doc.add_paragraph()
+                        mp.paragraph_format.space_before = Pt(3)
+                        mp.paragraph_format.space_after = Pt(1)
+                        label = f"{idx}. {format_med_title(med)}"
+                        if med.uncertain:
+                            label = f"{label} (verify)"
+                        mr = mp.add_run(label)
+                        mr.bold = True
+                        mr.font.name = font_name
+                        mr.font.size = Pt(10)
+                        meta = [
+                            x
+                            for x in (
+                                format_med_dose(med),
+                                med.frequency,
+                                med.duration,
+                                med.instructions,
+                            )
+                            if x and x != "—"
+                        ]
+                        if meta:
+                            sub_p = doc.add_paragraph()
+                            sub_p.paragraph_format.left_indent = Inches(0.25)
+                            sub_p.paragraph_format.space_after = Pt(3)
+                            sub_r = sub_p.add_run(" • ".join(meta))
+                            sub_r.font.name = font_name
+                            sub_r.font.size = Pt(9.2)
+                            sub_r.font.color.rgb = muted
+                else:
+                    headers = [
+                        "#",
+                        "Medicine",
+                        "Dose & Form",
+                        "Frequency",
+                        "Duration",
+                        "Instructions",
+                    ]
+                    table = doc.add_table(rows=1, cols=len(headers))
+                    table.alignment = WD_TABLE_ALIGNMENT.CENTER
+                    table.style = "Table Grid"
+                    col_widths = [
+                        Inches(0.35),
+                        Inches(1.9),
+                        Inches(1.2),
+                        Inches(1.1),
+                        Inches(0.85),
+                        Inches(1.4),
+                    ]
+                    hdr_cells = table.rows[0].cells
+                    for idx, title in enumerate(headers):
+                        hdr_cells[idx].width = col_widths[idx]
+                        _set_cell_shading(hdr_cells[idx], header_fill)
+                        _set_cell_margins(hdr_cells[idx])
+                        hp = hdr_cells[idx].paragraphs[0]
+                        hp.paragraph_format.space_after = Pt(0)
+                        hr = hp.add_run(title)
+                        hr.bold = True
+                        hr.font.name = font_name
+                        hr.font.size = Pt(9)
+                        hr.font.color.rgb = white
+                    for idx, med in enumerate(prescription.medicines, start=1):
+                        row_cells = table.add_row().cells
+                        med_label = format_med_title(med)
+                        if med.uncertain:
+                            med_label = f"{med_label} (verify)"
+                        values = [
+                            str(idx),
+                            med_label,
+                            format_med_dose(med),
+                            med.frequency or "—",
+                            med.duration or "—",
+                            med.instructions or "—",
+                        ]
+                        for c_idx, text in enumerate(values):
+                            row_cells[c_idx].width = col_widths[c_idx]
+                            _set_cell_margins(row_cells[c_idx])
+                            if idx % 2 == 0:
+                                _set_cell_shading(row_cells[c_idx], "F8FAFC")
+                            cp = row_cells[c_idx].paragraphs[0]
+                            cp.paragraph_format.space_after = Pt(0)
+                            cr = cp.add_run(text)
+                            cr.font.name = font_name
+                            cr.font.size = Pt(9.5)
+                            if c_idx == 1:
+                                cr.bold = True
+            else:
+                np = doc.add_paragraph("No medications listed.")
+                np.runs[0].font.color.rgb = muted
+
+        elif sec.id == "investigations" and prescription.investigations:
+            _add_label_value(
+                doc,
+                sec.label or "Investigations",
+                ", ".join(prescription.investigations),
+                font_name,
+                accent,
+            )
+
+        elif sec.id == "advice" and prescription.advice:
+            _add_label_value(doc, sec.label or "Advice", prescription.advice, font_name, accent)
+
+        elif sec.id == "follow_up" and prescription.follow_up:
+            _add_label_value(
+                doc,
+                sec.label or "Follow-up",
+                prescription.follow_up,
+                font_name,
+                accent,
+            )
+
+        elif sec.id == "signature":
+            sig_text = (
+                cfg.signature_text
+                or (doc_info.name if fallback and doc_info.name else None)
+                or "Authorized Signature"
+            )
+            sp = doc.add_paragraph()
+            sp.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+            sp.paragraph_format.space_before = Pt(14)
+            sp.paragraph_format.space_after = Pt(2)
+            sr = sp.add_run(f"_________________________\n{sig_text}")
+            sr.font.name = font_name
+            sr.font.size = Pt(9.5)
+            sr.font.color.rgb = ink
+            if sec.label.strip():
+                cr = sp.add_run(f"\n{sec.label}")
+                cr.font.name = font_name
+                cr.font.size = Pt(8)
+                cr.font.color.rgb = muted
+
+    if prescription.unreadable_notes:
+        _add_label_value(
+            doc,
+            "Transcription Notes",
+            "; ".join(prescription.unreadable_notes),
+            font_name,
+            muted,
+        )
+
+    if cfg.footer_note:
+        fn = doc.add_paragraph()
+        fn.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        fn.paragraph_format.space_before = Pt(10)
+        fr = fn.add_run(cfg.footer_note)
+        fr.font.name = font_name
+        fr.font.size = Pt(8.8)
+        fr.font.color.rgb = muted
+
+    footer_p = section.footer.paragraphs[0]
+    footer_run = footer_p.add_run(f"Generated by MediScan  •  {DISCLAIMER_TEXT}")
+    footer_run.font.name = font_name
+    footer_run.font.size = Pt(8)
+    footer_run.font.color.rgb = muted
+
+    buf = BytesIO()
+    doc.save(buf)
+    return buf.getvalue()
+
+
 def render_prescription_docx(
     prescription: Prescription,
     template: TemplateName = "plain",
+    custom_config: CustomTemplateConfig | None = None,
 ) -> bytes:
     """Render a Prescription into DOCX bytes matching the requested template styling."""
     if template == "plain":
         return _render_plain_docx(prescription)
+    if template == "custom":
+        return _render_custom_docx(prescription, custom_config or CustomTemplateConfig())
 
     is_modern = template == "modern"
     font_name = "Calibri" if is_modern else "Georgia"

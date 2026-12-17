@@ -6,7 +6,7 @@ from io import BytesIO
 import pymupdf
 
 from app.render.html import render_prescription_html
-from app.schemas import Prescription, TemplateName
+from app.schemas import CustomTemplateConfig, Prescription, TemplateName
 
 logger = logging.getLogger("rx_digitizer.render.pdf")
 
@@ -32,12 +32,14 @@ def _render_with_pymupdf_fallback(html_str: str) -> bytes:
 def render_prescription_pdf(
     prescription: Prescription,
     template: TemplateName = "classic",
+    custom_config: CustomTemplateConfig | None = None,
 ) -> bytes:
     """Render a Prescription to A4 PDF bytes via WeasyPrint (or PyMuPDF fallback)."""
     html_str = render_prescription_html(
         prescription,
         template=template,
         for_preview=False,
+        custom_config=custom_config,
     )
     try:
         from weasyprint import HTML

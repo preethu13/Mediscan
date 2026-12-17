@@ -1,10 +1,23 @@
 'use client'
 
-import { Check, ChevronDown, CloudOff, Download, FileImage, FileText, FileType, Loader2, PenLine, ScanEye } from 'lucide-react'
+import {
+  Check,
+  ChevronDown,
+  CloudOff,
+  Download,
+  FileImage,
+  FileText,
+  FileType,
+  Loader2,
+  PenLine,
+  ScanEye,
+  SlidersHorizontal,
+} from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { Api } from '@/lib/api'
 import type { ExportFormat, JobDetail, Prescription, SaveStatus, TemplateName } from '@/lib/types'
 import { cn } from '@/lib/utils'
+import { CustomTemplateModal } from './custom-template-modal'
 import { EditForm } from './edit-form'
 import { ImageViewer } from './image-viewer'
 
@@ -18,6 +31,7 @@ interface ResultViewProps {
   flush: () => Promise<void>
   onTemplate: (t: TemplateName) => Promise<void>
   onDownload: (f: ExportFormat) => void
+  onToast?: (msg: string, tone?: 'error' | 'success') => void
 }
 
 const FORMATS: { f: ExportFormat; label: string; icon: typeof FileText }[] = [
@@ -97,11 +111,23 @@ function DownloadMenu({ onDownload }: { onDownload: (f: ExportFormat) => void })
   )
 }
 
-export function ResultView({ api, job, rx, template, saveStatus, update, flush, onTemplate, onDownload }: ResultViewProps) {
+export function ResultView({
+  api,
+  job,
+  rx,
+  template,
+  saveStatus,
+  update,
+  flush,
+  onTemplate,
+  onDownload,
+  onToast,
+}: ResultViewProps) {
   const [pane, setPane] = useState<'original' | 'digital'>('digital')
   const [tab, setTab] = useState<'edit' | 'preview'>('edit')
   const [version, setVersion] = useState(0)
   const [previewLoading, setPreviewLoading] = useState(false)
+  const [customModalOpen, setCustomModalOpen] = useState(false)
 
   const openPreview = async () => {
     await flush()
@@ -163,7 +189,22 @@ export function ResultView({ api, job, rx, template, saveStatus, update, flush, 
                 <option value="plain">Exact (As Written)</option>
                 <option value="classic">Classic template</option>
                 <option value="modern">Modern template</option>
+                <option value="custom">Custom template</option>
               </select>
+              <button
+                type="button"
+                onClick={() => setCustomModalOpen(true)}
+                title="Customize doctor template, logo & section order"
+                className={cn(
+                  'inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-sm font-medium transition',
+                  template === 'custom'
+                    ? 'border-primary/50 bg-primary/10 text-primary hover:bg-primary/15'
+                    : 'border-input bg-background text-foreground hover:bg-muted',
+                )}
+              >
+                <SlidersHorizontal className="size-3.5" aria-hidden />
+                <span className="hidden sm:inline">Customize</span>
+              </button>
               <DownloadMenu onDownload={onDownload} />
             </div>
           </div>
@@ -192,6 +233,19 @@ export function ResultView({ api, job, rx, template, saveStatus, update, flush, 
           </div>
         </div>
       </div>
+
+      <CustomTemplateModal
+        open={customModalOpen}
+        api={api}
+        onClose={() => setCustomModalOpen(false)}
+        onToast={(msg, tone) => onToast?.(msg, tone)}
+        onSaved={async () => {
+          setCustomModalOpen(false)
+          await onTemplate('custom')
+          setVersion((v) => v + 1)
+          if (tab === 'preview') setPreviewLoading(true)
+        }}
+      />
     </div>
   )
 }

@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Prescription — {{ custom.name }}</title>
+  <style>
+    @page {
+      size: A4;
+      margin: 14mm 15mm 18mm 15mm;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      padding: 0;
+      background: #ffffff;
+      color: #0F172A;
+      font-family: {{ "'Georgia', 'Times New Roman', serif" if custom.font_family == "serif" else "'Inter', 'Segoe UI', Arial, Helvetica, sans-serif" }};
+      font-size: 10.5pt;
+      line-height: 1.45;
+    }
+    @media screen {
+      body {
+        padding: 20px 26px;
+      }
+      .page {
+        min-height: auto !important;
+      }
+    }
+    .page {
+      width: 100%;
+    }
+    .banner-wrap {
+      margin-bottom: 10px;
+      text-align: center;
+    }
+    .banner-img {
+      max-width: 100%;
+      width: 100%;
+      max-height: 140px;
+      object-fit: contain;
+      display: block;
+      margin: 0 auto;
+    }
+    .header-box {
+      padding-bottom: 10px;
+      margin-bottom: 12px;
+      border-bottom: 2px solid {{ custom.accent_color }};
+    }
+    .header-table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    .header-table td {
+      border: none;
+      padding: 0;
+      vertical-align: middle;
+    }
+    .header-centered {
+      text-align: center;
+    }
+    .logo-img {
+      display: block;
+      object-fit: contain;
+    }
+    .clinic-title {
+      margin: 0;
+      font-size: 16pt;
+      font-weight: 700;
+      color: {{ custom.accent_color }};
+      line-height: 1.2;
+    }
+    .clinic-subtitle {
+      margin: 2px 0 0 0;
+      font-size: 9.5pt;
+      color: #475569;
+    }
+    .doctor-line {
+      margin: 4px 0 0 0;
+      font-size: 10.5pt;
+      font-weight: 600;
+      color: #0F172A;
+    }
+    .contact-line {
+      margin: 2px 0 0 0;
+      font-size: 8.8pt;
+      color: #475569;
+    }
+    .date-line {
+      margin: 3px 0 0 0;
+      font-size: 9pt;
+      font-weight: 600;
+      color: #334155;
+    }
+    .section {
+      margin-bottom: 11px;
+    }
+    .section-title {
+      margin: 0 0 4px 0;
+      font-size: 9.2pt;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: {{ custom.accent_color }};
+      border-bottom: 1px solid #E2E8F0;
+      padding-bottom: 2px;
+    }
+    .patient-bar {
+      background: #F8FAFC;
+      border: 1px solid #E2E8F0;
+      border-left: 3px solid {{ custom.accent_color }};
+      border-radius: 4px;
+      padding: 7px 10px;
+      font-size: 9.8pt;
+    }
+    .patient-item {
+      display: inline-block;
+      margin-right: 14px;
+    }
+    .patient-item strong {
+      color: #334155;
+    }
+    .body-text {
+      margin: 2px 0 0 0;
+      font-size: 10pt;
+      white-space: pre-line;
+    }
+    .findings-list {
+      margin: 2px 0 0 16px;
+      padding: 0;
+    }
+    .findings-list li {
+      margin-bottom: 2px;
+    }
+    .med-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 4px;
+      font-size: 9.5pt;
+    }
+    .med-table th {
+      background: {{ custom.accent_color }};
+      color: #ffffff;
+      text-align: left;
+      padding: 6px 7px;
+      font-size: 8.8pt;
+      font-weight: 600;
+      border: 1px solid {{ custom.accent_color }};
+    }
+    .med-table td {
+      padding: 6px 7px;
+      border: 1px solid #E2E8F0;
+      vertical-align: top;
+    }
+    .med-table tr:nth-child(even) td {
+      background: #F8FAFC;
+    }
+    .med-name {
+      font-weight: 700;
+      color: #0F172A;
+    }
+    .med-list {
+      margin: 4px 0 0 0;
+      padding: 0;
+      list-style: none;
+    }
+    .med-list-item {
+      padding: 5px 8px;
+      border-bottom: 1px dashed #CBD5E1;
+    }
+    .med-list-meta {
+      font-size: 9.2pt;
+      color: #334155;
+      margin-top: 1px;
+    }
+    {% if for_preview %}
+    .uncertain-preview {
+      background-color: #FEF3C7;
+      padding: 1px 4px;
+      border-radius: 3px;
+      border-bottom: 1.5px dashed #D97706;
+    }
+    {% endif %}
+    .verify-tag {
+      color: #B45309;
+      font-size: 8.5pt;
+      font-weight: 600;
+    }
+    .signature-wrap {
+      margin-top: 18px;
+      text-align: right;
+    }
+    .signature-box {
+      display: inline-block;
+      min-width: 170px;
+      text-align: center;
+      border-top: 1px solid #64748B;
+      padding-top: 4px;
+      font-size: 9.5pt;
+      color: #0F172A;
+    }
+    .signature-caption {
+      font-size: 8pt;
+      color: #64748B;
+      margin-top: 1px;
+    }
+    .notes-box {
+      margin-top: 8px;
+      padding: 6px 8px;
+      background: #FFFBEB;
+      border: 1px solid #FDE68A;
+      border-radius: 4px;
+      font-size: 8.8pt;
+      color: #78350F;
+    }
+    .custom-footer-note {
+      margin-top: 14px;
+      padding-top: 6px;
+      border-top: 1px dashed #CBD5E1;
+      font-size: 8.8pt;
+      color: #475569;
+      text-align: center;
+      white-space: pre-line;
+    }
+    .footer {
+      margin-top: 14px;
+      padding-top: 6px;
+      border-top: 1px solid #CBD5E1;
+      font-size: 8pt;
+      color: #64748B;
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    {% set ns = namespace(contact_parts=[]) %}
+    {% if custom.use_rx_header_fallback %}
+      {% if rx.doctor.address %}{% set _ = ns.contact_parts.append(rx.doctor.address) %}{% endif %}
+      {% if rx.doctor.phone %}{% set _ = ns.contact_parts.append(rx.doctor.phone) %}{% endif %}
+      {% if rx.doctor.registration_no %}{% set _ = ns.contact_parts.append("Reg: " ~ rx.doctor.registration_no) %}{% endif %}
+    {% endif %}
+    {% set eff_clinic = custom.clinic_title or (rx.doctor.clinic if custom.use_rx_header_fallback else "") or ((rx.raw_header[0] if rx.raw_header else "") if custom.use_rx_header_fallback else "") %}
+    {% set eff_subtitle = custom.subtitle or ((" | ".join(rx.raw_header[1:]) if (custom.use_rx_header_fallback and not custom.clinic_title and not rx.doctor.clinic and rx.raw_header|length > 1) else "")) %}
+    {% set eff_doctor = custom.doctor_line or ((rx.doctor.name ~ (", " ~ rx.doctor.qualification if rx.doctor.qualification else "")) if (custom.use_rx_header_fallback and rx.doctor.name) else "") %}
+    {% set eff_contact = custom.contact_line or (" | ".join(ns.contact_parts) if ns.contact_parts else "") %}
+
+    {% for sec in custom.sections %}
+      {% if sec.visible %}
+
+        {% if sec.id == "header" %}
+          {% if custom.banner_data_url %}
+            <div class="banner-wrap">
+              <img class="banner-img" src="{{ custom.banner_data_url }}" alt="Clinic letterhead" />
+            </div>
+          {% endif %}
+          {% if eff_clinic or eff_subtitle or eff_doctor or eff_contact or custom.logo_data_url or rx.date %}
+            <div class="header-box">
+              {% if custom.header_align == "center" or custom.logo_position == "center" %}
+                <div class="header-centered">
+                  {% if custom.logo_data_url %}
+                    <img
+                      class="logo-img"
+                      src="{{ custom.logo_data_url }}"
+                      alt="Clinic logo"
+                      style="width: {{ custom.logo_size_px }}px; max-height: {{ custom.logo_size_px }}px; margin: 0 auto 6px auto;"
+                    />
+                  {% endif %}
+                  {% if eff_clinic %}<p class="clinic-title">{{ eff_clinic }}</p>{% endif %}
+                  {% if eff_subtitle %}<p class="clinic-subtitle">{{ eff_subtitle }}</p>{% endif %}
+                  {% if eff_doctor %}<p class="doctor-line">{{ eff_doctor }}</p>{% endif %}
+                  {% if eff_contact %}<p class="contact-line">{{ eff_contact }}</p>{% endif %}
+                  {% if rx.date %}<p class="date-line">Date: {{ rx.date }}</p>{% endif %}
+                </div>
+              {% else %}
+                <table class="header-table">
+                  <tr>
+                    {% if custom.logo_data_url and custom.logo_position == "left" %}
+                      <td style="width: {{ custom.logo_size_px + 14 }}px; padding-right: 10px;">
+                        <img
+                          class="logo-img"
+                          src="{{ custom.logo_data_url }}"
+                          alt="Clinic logo"
+                          style="width: {{ custom.logo_size_px }}px; max-height: {{ custom.logo_size_px }}px;"
+                        />
+                      </td>
+                    {% endif %}
+                    <td style="text-align: left;">
+                      {% if eff_clinic %}<p class="clinic-title">{{ eff_clinic }}</p>{% endif %}
+                      {% if eff_subtitle %}<p class="clinic-subtitle">{{ eff_subtitle }}</p>{% endif %}
+                      {% if custom.header_align != "split" %}
+                        {% if eff_doctor %}<p class="doctor-line">{{ eff_doctor }}</p>{% endif %}
+                        {% if eff_contact %}<p class="contact-line">{{ eff_contact }}</p>{% endif %}
+                        {% if rx.date %}<p class="date-line">Date: {{ rx.date }}</p>{% endif %}
+                      {% endif %}
+                    </td>
+                    {% if custom.header_align == "split" %}
+                      <td style="text-align: right;">
+                        {% if eff_doctor %}<p class="doctor-line">{{ eff_doctor }}</p>{% endif %}
+                        {% if eff_contact %}<p class="contact-line">{{ eff_contact }}</p>{% endif %}
+                        {% if rx.date %}<p class="date-line">Date: {{ rx.date }}</p>{% endif %}
+                      </td>
+                    {% endif %}
+                    {% if custom.logo_data_url and custom.logo_position == "right" %}
+                      <td style="width: {{ custom.logo_size_px + 14 }}px; padding-left: 10px; text-align: right;">
+                        <img
+                          class="logo-img"
+                          src="{{ custom.logo_data_url }}"
+                          alt="Clinic logo"
+                          style="width: {{ custom.logo_size_px }}px; max-height: {{ custom.logo_size_px }}px; margin-left: auto;"
+                        />
+                      </td>
+                    {% endif %}
+                  </tr>
+                </table>
+              {% endif %}
+            </div>
+          {% endif %}
+
+        {% elif sec.id == "patient" %}
+          {% if rx.patient.name or rx.patient.age or rx.patient.sex or rx.patient.weight or rx.patient.id_no or rx.date %}
+            <div class="section">
+              {% if sec.label %}<h2 class="section-title">{{ sec.label }}</h2>{% endif %}
+              <div class="patient-bar">
+                {% if rx.patient.name %}<span class="patient-item"><strong>Patient:</strong> {{ rx.patient.name }}</span>{% endif %}
+                {% if rx.patient.age %}<span class="patient-item"><strong>Age:</strong> {{ rx.patient.age }}</span>{% endif %}
+                {% if rx.patient.sex %}<span class="patient-item"><strong>Sex:</strong> {{ rx.patient.sex }}</span>{% endif %}
+                {% if rx.patient.weight %}<span class="patient-item"><strong>Weight:</strong> {{ rx.patient.weight }}</span>{% endif %}
+                {% if rx.patient.id_no %}<span class="patient-item"><strong>{{ rx.patient.id_label or "ID No." }}:</strong> {{ rx.patient.id_no }}</span>{% endif %}
+                {% if rx.date %}<span class="patient-item"><strong>Date:</strong> {{ rx.date }}</span>{% endif %}
+              </div>
+            </div>
+          {% endif %}
+
+        {% elif sec.id == "clinical_findings" %}
+          {% if rx.clinical_findings %}
+            <div class="section">
+              <h2 class="section-title">{{ sec.label }}</h2>
+              <ul class="findings-list">
+                {% for finding in rx.clinical_findings %}
+                  <li>{{ finding }}</li>
+                {% endfor %}
+              </ul>
+            </div>
+          {% endif %}
+
+        {% elif sec.id == "diagnosis" %}
+          {% if rx.diagnosis %}
+            <div class="section">
+              <h2 class="section-title">{{ sec.label }}</h2>
+              <p class="body-text">{{ rx.diagnosis }}</p>
+            </div>
+          {% endif %}
+
+        {% elif sec.id == "medicines" %}
+          <div class="section">
+            <h2 class="section-title">{{ sec.label }}</h2>
+            {% if rx.medicines %}
+              {% if custom.medicines_style == "list" %}
+                <ol class="med-list">
+                  {% for med in rx.medicines %}
+                    <li class="med-list-item">
+                      <div>
+                        <strong>{{ loop.index }}.</strong>
+                        <span class="med-name {% if med.uncertain and for_preview %}uncertain-preview{% endif %}">
+                          {{ format_med_title(med) }}
+                        </span>
+                        {% if med.uncertain and not for_preview %}
+                          <span class="verify-tag">(verify)</span>
+                        {% endif %}
+                      </div>
+                      <div class="med-list-meta">
+                        {% set dose_str = format_med_dose(med) %}
+                        {% if dose_str and dose_str != "—" %}<span>{{ dose_str }}</span>{% endif %}
+                        {% if med.frequency %}<span> &bull; {{ med.frequency }}</span>{% endif %}
+                        {% if med.duration %}<span> &bull; {{ med.duration }}</span>{% endif %}
+                        {% if med.instructions %}<span> &bull; {{ med.instructions }}</span>{% endif %}
+                      </div>
+                    </li>
+                  {% endfor %}
+                </ol>
+              {% else %}
+                <table class="med-table">
+                  <thead>
+                    <tr>
+                      <th style="width: 5%;">#</th>
+                      <th style="width: 28%;">Medicine</th>
+                      <th style="width: 18%;">Dose &amp; Form</th>
+                      <th style="width: 17%;">Frequency</th>
+                      <th style="width: 13%;">Duration</th>
+                      <th style="width: 19%;">Instructions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {% for med in rx.medicines %}
+                      <tr>
+                        <td>{{ loop.index }}</td>
+                        <td>
+                          <span class="med-name {% if med.uncertain and for_preview %}uncertain-preview{% endif %}">
+                            {{ format_med_title(med) }}
+                          </span>
+                          {% if med.uncertain and not for_preview %}
+                            <span class="verify-tag">(verify)</span>
+                          {% endif %}
+                        </td>
+                        <td>{{ format_med_dose(med) }}</td>
+                        <td>{{ med.frequency or "—" }}</td>
+                        <td>{{ med.duration or "—" }}</td>
+                        <td>{{ med.instructions or "—" }}</td>
+                      </tr>
+                    {% endfor %}
+                  </tbody>
+                </table>
+              {% endif %}
+            {% else %}
+              <p class="body-text" style="color: #64748B;">No medications listed.</p>
+            {% endif %}
+          </div>
+
+        {% elif sec.id == "investigations" %}
+          {% if rx.investigations %}
+            <div class="section">
+              <h2 class="section-title">{{ sec.label }}</h2>
+              <p class="body-text">{{ rx.investigations | join(", ") }}</p>
+            </div>
+          {% endif %}
+
+        {% elif sec.id == "advice" %}
+          {% if rx.advice %}
+            <div class="section">
+              <h2 class="section-title">{{ sec.label }}</h2>
+              <p class="body-text">{{ rx.advice }}</p>
+            </div>
+          {% endif %}
+
+        {% elif sec.id == "follow_up" %}
+          {% if rx.follow_up %}
+            <div class="section">
+              <h2 class="section-title">{{ sec.label }}</h2>
+              <p class="body-text">{{ rx.follow_up }}</p>
+            </div>
+          {% endif %}
+
+        {% elif sec.id == "signature" %}
+          {% set eff_sig = custom.signature_text or (rx.doctor.name if custom.use_rx_header_fallback else "") %}
+          <div class="signature-wrap">
+            <div class="signature-box">
+              <div>{{ eff_sig or "Authorized Signature" }}</div>
+              {% if sec.label %}<div class="signature-caption">{{ sec.label }}</div>{% endif %}
+            </div>
+          </div>
+
+        {% endif %}
+
+      {% endif %}
+    {% endfor %}
+
+    {% if rx.unreadable_notes %}
+      <div class="notes-box">
+        <strong>Transcription Notes:</strong> {{ rx.unreadable_notes | join("; ") }}
+      </div>
+    {% endif %}
+
+    {% if custom.footer_note %}
+      <div class="custom-footer-note">{{ custom.footer_note }}</div>
+    {% endif %}
+
+    <div class="footer">
+      <span>Generated by MediScan</span>
+      <span>{{ disclaimer }}</span>
+    </div>
+  </div>
+</body>
+</html>

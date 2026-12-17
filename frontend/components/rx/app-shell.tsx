@@ -316,6 +316,7 @@ export function AppShell() {
             flush={flush}
             onTemplate={changeTemplate}
             onDownload={download}
+            onToast={notify}
           />
         )}
       </main>

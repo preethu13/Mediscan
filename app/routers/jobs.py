@@ -11,7 +11,7 @@ from sqlalchemy import Engine
 from sqlmodel import Session, select
 
 from app.config import Settings
-from app.db import Job, utcnow
+from app.db import Job, get_saved_custom_template, utcnow
 from app.dependencies import (
     get_app_settings,
     get_db_engine,
@@ -50,6 +50,8 @@ def _normalize_template(value: str | None) -> TemplateName:
         return "classic"
     if value == "modern":
         return "modern"
+    if value == "custom":
+        return "custom"
     return "plain"
 
 
@@ -62,6 +64,7 @@ def _job_to_detail(job: Job, settings: Settings) -> JobDetail:
         original_name=job.original_name,
         mime=job.mime,
         template=tpl,
+        custom_template_id=job.custom_template_id,
         edited_json=edited,
         error=job.error,
         backend=job.backend,
@@ -154,6 +157,7 @@ async def list_jobs(
             status=JobStatus(job.status),
             original_name=job.original_name,
             template=_normalize_template(job.template),
+            custom_template_id=job.custom_template_id,
             created_at=job.created_at,
             updated_at=job.updated_at,
             page_count=job.page_count,
@@ -204,6 +208,20 @@ async def patch_job(
 
         if payload.template is not None:
             job.template = payload.template
+            if payload.template != "custom" and "custom_template_id" not in payload.model_fields_set:
+                job.custom_template_id = None
+
+        if "custom_template_id" in payload.model_fields_set:
+            if payload.custom_template_id is not None and (
+                get_saved_custom_template(engine, payload.custom_template_id) is None
+            ):
+                raise ApiError(
+                    status_code=404,
+                    code="template_not_found",
+                    message="Saved custom template not found.",
+                    job_id=job_id,
+                )
+            job.custom_template_id = payload.custom_template_id
 
         job.updated_at = utcnow()
         session.add(job)

@@ -5,7 +5,7 @@ from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-from app.schemas import Medicine, Prescription, TemplateName
+from app.schemas import CustomTemplateConfig, Medicine, Prescription, TemplateName
 
 _TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
 _ENV = Environment(
@@ -210,9 +210,14 @@ def render_prescription_html(
     prescription: Prescription,
     template: TemplateName = "plain",
     for_preview: bool = True,
+    custom_config: CustomTemplateConfig | None = None,
 ) -> str:
     """Render a Prescription into standalone A4-ready HTML."""
-    tpl_name = f"{template}.html" if template in ("plain", "classic", "modern") else "plain.html"
+    tpl_name = (
+        f"{template}.html"
+        if template in ("plain", "classic", "modern", "custom")
+        else "plain.html"
+    )
     tpl = _ENV.get_template(tpl_name)
     return tpl.render(
         rx=prescription,
@@ -222,6 +227,7 @@ def render_prescription_html(
         structured_header=build_structured_header(prescription),
         plain_body_lines=build_plain_body_lines(prescription),
         plain_flow_items=build_plain_flow_items(prescription),
+        custom=custom_config or CustomTemplateConfig(),
         format_med_title=format_med_title,
         format_med_dose=format_med_dose,
     )

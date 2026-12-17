@@ -1,5 +1,6 @@
 """Pydantic schemas for extracted prescriptions and API payloads."""
 
+import re
 from datetime import datetime
 from enum import StrEnum
 from typing import Any, Literal
@@ -17,8 +18,22 @@ class JobStatus(StrEnum):
     FAILED = "failed"
 
 
-TemplateName = Literal["plain", "classic", "modern"]
+TemplateName = Literal["plain", "classic", "modern", "custom"]
 ExportFormat = Literal["pdf", "docx", "jpg"]
+CustomSectionId = Literal[
+    "header",
+    "patient",
+    "clinical_findings",
+    "diagnosis",
+    "medicines",
+    "investigations",
+    "advice",
+    "follow_up",
+    "signature",
+]
+
+_HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+_DATA_IMAGE_RE = re.compile(r"^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$")
 
 
 class Patient(BaseModel):
@@ -173,6 +188,7 @@ class JobSummary(BaseModel):
     status: JobStatus
     original_name: str
     template: TemplateName
+    custom_template_id: str | None = None
     created_at: datetime
     updated_at: datetime
     page_count: int = 1
@@ -187,6 +203,7 @@ class JobDetail(BaseModel):
     original_name: str
     mime: str
     template: TemplateName
+    custom_template_id: str | None = None
     edited_json: Prescription | None = None
     error: str | None = None
     backend: str | None = None
@@ -203,6 +220,7 @@ class JobPatchRequest(BaseModel):
 
     edited_json: Prescription | None = None
     template: TemplateName | None = None
+    custom_template_id: str | None = None
 
 
 class ErrorDetail(BaseModel):
@@ -223,3 +241,79 @@ class HealthResponse(BaseModel):
     storage_backend: str
     hosted_backend: bool
     max_upload_mb: int = 10
+
+
+class CustomSectionConfig(BaseModel):
+    """Single reorderable/toggleable section inside a custom doctor template."""
+
+    id: CustomSectionId
+    label: str
+    visible: bool = True
+
+
+def default_custom_sections() -> list[CustomSectionConfig]:
+    """Return default section order and labels for a custom doctor template."""
+    return [
+        CustomSectionConfig(id="header", label="Clinic Header", visible=True),
+        CustomSectionConfig(id="patient", label="Patient Details", visible=True),
+        CustomSectionConfig(id="clinical_findings", label="Clinical Notes", visible=True),
+        CustomSectionConfig(id="diagnosis", label="Diagnosis", visible=True),
+        CustomSectionConfig(id="medicines", label="Rx — Medications", visible=True),
+        CustomSectionConfig(id="investigations", label="Investigations", visible=True),
+        CustomSectionConfig(id="advice", label="Advice", visible=True),
+        CustomSectionConfig(id="follow_up", label="Follow-up", visible=True),
+        CustomSectionConfig(id="signature", label="Doctor Signature", visible=True),
+    ]
+
+
+class CustomTemplateConfig(BaseModel):
+    """User-customizable doctor prescription template stored on the server."""
+
+    name: str = "My Clinic Template"
+    clinic_title: str | None = None
+    subtitle: str | None = None
+    doctor_line: str | None = None
+    contact_line: str | None = None
+    footer_note: str | None = None
+    signature_text: str | None = None
+    logo_data_url: str | None = None
+    banner_data_url: str | None = None
+    header_align: Literal["left", "center", "split"] = "split"
+    logo_position: Literal["left", "center", "right"] = "left"
+    logo_size_px: int = Field(default=64, ge=28, le=140)
+    accent_color: str = "#0B7A75"
+    font_family: Literal["sans", "serif"] = "sans"
+    medicines_style: Literal["table", "list"] = "table"
+    use_rx_header_fallback: bool = True
+    sections: list[CustomSectionConfig] = Field(default_factory=default_custom_sections)
+
+    @field_validator("accent_color", mode="before")
+    @classmethod
+    def _validate_accent(cls, value: Any) -> str:
+        if isinstance(value, str) and _HEX_COLOR_RE.match(value.strip()):
+            return value.strip()
+        return "#0B7A75"
+
+    @field_validator("logo_data_url", "banner_data_url", mode="before")
+    @classmethod
+    def _validate_data_url(cls, value: Any) -> str | None:
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return None
+        if isinstance(value, str) and _DATA_IMAGE_RE.match(value.strip()):
+            return value.strip()
+        raise ValueError("Template image must be a sanitized PNG, JPEG, or WEBP data URL.")
+
+    @field_validator("sections", mode="before")
+    @classmethod
+    def _coerce_sections(cls, value: Any) -> Any:
+        if not value:
+            return default_custom_sections()
+        return value
+
+
+class SavedCustomTemplate(BaseModel):
+    """Named reusable custom doctor prescription template in the saved library."""
+
+    id: str
+    config: CustomTemplateConfig
+    updated_at: datetime

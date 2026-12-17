@@ -298,3 +298,88 @@ def test_no_phi_in_logs(
     )
     for sensitive in sensitive_terms:
         assert sensitive not in full_logs
+
+
+def test_custom_template_crud_upload_and_exports(
+    test_settings: Settings,
+    fake_extractor: FakeExtractor,
+) -> None:
+    app = create_app(settings_override=test_settings, extractor_override=fake_extractor)
+    with TestClient(app) as client:
+        default_res = client.get("/api/templates/custom")
+        assert default_res.status_code == 200
+        default_cfg = default_res.json()
+        assert default_cfg["accent_color"] == "#0B7A75"
+        assert len(default_cfg["sections"]) == 9
+
+        logo_up = client.post(
+            "/api/templates/custom/upload-image?kind=logo",
+            files={"file": ("logo.png", make_image_bytes("PNG"), "image/png")},
+        )
+        assert logo_up.status_code == 200
+        logo_url = logo_up.json()["data_url"]
+        assert logo_url.startswith("data:image/png;base64,")
+
+        banner_up = client.post(
+            "/api/templates/custom/upload-image?kind=banner",
+            files={"file": ("banner.jpg", make_image_bytes("JPEG"), "image/jpeg")},
+        )
+        assert banner_up.status_code == 200
+        banner_url = banner_up.json()["data_url"]
+        assert banner_url.startswith("data:image/jpeg;base64,")
+
+        pdf_bad = client.post(
+            "/api/templates/custom/upload-image?kind=logo",
+            files={"file": ("bad.pdf", make_pdf_bytes(1), "application/pdf")},
+        )
+        assert pdf_bad.status_code == 415
+
+        payload = {
+            **default_cfg,
+            "name": "Apex Pad",
+            "clinic_title": "Apex Care Clinic",
+            "subtitle": "Family Medicine",
+            "logo_data_url": logo_url,
+            "banner_data_url": banner_url,
+            "medicines_style": "list",
+            "accent_color": "#1D4ED8",
+        }
+        put_res = client.put("/api/templates/custom", json=payload)
+        assert put_res.status_code == 200
+        assert put_res.json()["clinic_title"] == "Apex Care Clinic"
+
+        get_res = client.get("/api/templates/custom")
+        assert get_res.status_code == 200
+        assert get_res.json()["clinic_title"] == "Apex Care Clinic"
+        assert get_res.json()["logo_data_url"] == logo_url
+
+        up = client.post(
+            "/api/jobs",
+            files={"file": ("rx.jpg", make_image_bytes("JPEG"), "image/jpeg")},
+        )
+        assert up.status_code == 202
+        job_id = up.json()["job_id"]
+
+        preview = client.get(f"/api/jobs/{job_id}/preview?template=custom")
+        assert preview.status_code == 200
+        assert "Apex Care Clinic" in preview.text
+        assert logo_url in preview.text
+
+        pdf_res = client.get(f"/api/jobs/{job_id}/download?format=pdf&template=custom")
+        assert pdf_res.status_code == 200
+        assert pdf_res.content.startswith(b"%PDF")
+
+        docx_res = client.get(f"/api/jobs/{job_id}/download?format=docx&template=custom")
+        assert docx_res.status_code == 200
+        parsed = Document(BytesIO(docx_res.content))
+        assert len(parsed.inline_shapes) >= 1
+
+        jpg_res = client.get(f"/api/jobs/{job_id}/download?format=jpg&template=custom")
+        assert jpg_res.status_code == 200
+        with Image.open(BytesIO(jpg_res.content)) as img:
+            assert img.format == "JPEG"
+
+        del_res = client.delete("/api/templates/custom")
+        assert del_res.status_code == 200
+        assert del_res.json()["clinic_title"] is None
+        assert del_res.json()["accent_color"] == "#0B7A75"

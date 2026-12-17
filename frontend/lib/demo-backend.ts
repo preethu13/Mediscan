@@ -1,10 +1,21 @@
-import type { HealthResponse, JobDetail, JobStatus, JobSummary, Prescription, TemplateName } from './types'
+import type {
+  CustomTemplateConfig,
+  HealthResponse,
+  JobDetail,
+  JobStatus,
+  JobSummary,
+  Prescription,
+  SavedCustomTemplate,
+  TemplateName,
+} from './types'
+import { DEFAULT_CUSTOM_TEMPLATE } from './types'
 
 interface DemoJob {
   id: string
   name: string
   mime: string
   template: TemplateName
+  customTemplateId?: string | null
   rx: Prescription
   originalUrl: string
   startedAt: number
@@ -56,6 +67,8 @@ const samplePrescription = (): Prescription => ({
 
 const jobs = new Map<string, DemoJob>()
 let seeded = false
+let customTemplate: CustomTemplateConfig = JSON.parse(JSON.stringify(DEFAULT_CUSTOM_TEMPLATE))
+let savedTemplates: SavedCustomTemplate[] = []
 
 function seed() {
   if (seeded) return
@@ -108,6 +121,7 @@ function summary(job: DemoJob): JobSummary {
     status,
     original_name: job.name,
     template: job.template,
+    custom_template_id: job.customTemplateId ?? null,
     created_at: job.createdAt,
     updated_at: job.updatedAt,
     page_count: 1,
@@ -160,12 +174,23 @@ export const demoBackend = {
     })
     return { job_id: id }
   },
-  async patchJob(id: string, body: { edited_json?: Prescription; template?: TemplateName }) {
+  async patchJob(
+    id: string,
+    body: { edited_json?: Prescription; template?: TemplateName; custom_template_id?: string | null },
+  ) {
     const job = get(id)
     if (statusOf(job) !== 'ready') throw err(409, 'job_not_ready', 'Job is not ready yet.')
     await delay(200)
     if (body.edited_json) job.rx = body.edited_json
-    if (body.template) job.template = body.template
+    if (body.template) {
+      job.template = body.template
+      if (body.template !== 'custom' && body.custom_template_id === undefined) {
+        job.customTemplateId = null
+      }
+    }
+    if (body.custom_template_id !== undefined) {
+      job.customTemplateId = body.custom_template_id
+    }
     job.updatedAt = new Date().toISOString()
     return detail(job)
   },
@@ -185,5 +210,69 @@ export const demoBackend = {
   },
   rx(id: string) {
     return get(id).rx
+  },
+  customTemplateSnapshot(id?: string | null): CustomTemplateConfig {
+    if (id) {
+      const found = savedTemplates.find((t) => t.id === id)
+      if (found) return found.config
+    }
+    return customTemplate
+  },
+  async getCustomTemplate(): Promise<CustomTemplateConfig> {
+    await delay(100)
+    return JSON.parse(JSON.stringify(customTemplate))
+  },
+  async saveCustomTemplate(cfg: CustomTemplateConfig): Promise<CustomTemplateConfig> {
+    await delay(150)
+    customTemplate = JSON.parse(JSON.stringify(cfg))
+    return JSON.parse(JSON.stringify(customTemplate))
+  },
+  async resetCustomTemplate(): Promise<CustomTemplateConfig> {
+    await delay(120)
+    customTemplate = JSON.parse(JSON.stringify(DEFAULT_CUSTOM_TEMPLATE))
+    return JSON.parse(JSON.stringify(customTemplate))
+  },
+  async listSavedTemplates(): Promise<SavedCustomTemplate[]> {
+    await delay(80)
+    return JSON.parse(JSON.stringify(savedTemplates))
+  },
+  async createSavedTemplate(cfg: CustomTemplateConfig): Promise<SavedCustomTemplate> {
+    await delay(120)
+    const entry: SavedCustomTemplate = {
+      id: `tpl-${Math.random().toString(36).slice(2, 10)}`,
+      config: JSON.parse(JSON.stringify(cfg)),
+      updated_at: new Date().toISOString(),
+    }
+    savedTemplates = [entry, ...savedTemplates]
+    return JSON.parse(JSON.stringify(entry))
+  },
+  async updateSavedTemplate(id: string, cfg: CustomTemplateConfig): Promise<SavedCustomTemplate> {
+    await delay(120)
+    const idx = savedTemplates.findIndex((t) => t.id === id)
+    if (idx === -1) throw err(404, 'template_not_found', 'Saved template not found.')
+    const entry: SavedCustomTemplate = {
+      id,
+      config: JSON.parse(JSON.stringify(cfg)),
+      updated_at: new Date().toISOString(),
+    }
+    savedTemplates[idx] = entry
+    return JSON.parse(JSON.stringify(entry))
+  },
+  async deleteSavedTemplate(id: string): Promise<{ deleted: boolean; id: string }> {
+    await delay(100)
+    savedTemplates = savedTemplates.filter((t) => t.id !== id)
+    for (const j of jobs.values()) {
+      if (j.customTemplateId === id) j.customTemplateId = null
+    }
+    return { deleted: true, id }
+  },
+  async uploadTemplateImage(file: File, _kind: 'logo' | 'banner'): Promise<{ data_url: string }> {
+    const data_url = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(String(reader.result || ''))
+      reader.onerror = () => reject(err(400, 'invalid_image', 'Failed to read image file.'))
+      reader.readAsDataURL(file)
+    })
+    return { data_url }
   },
 }
