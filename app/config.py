@@ -17,9 +17,11 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    backend: Literal["ollama", "openai_compat", "gemini"] = "ollama"
+    backend: Literal["ollama", "openai_compat", "gemini", "paddleocr"] = "ollama"
     ollama_url: str = "http://localhost:11434"
     ollama_model: str = "qwen3-vl:4b"
+
+    paddleocr_min_confidence: float = 0.5
 
     openai_compat_url: str = ""
     openai_compat_model: str = ""

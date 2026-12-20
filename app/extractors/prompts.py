@@ -1,6 +1,6 @@
 """System and user prompts for vision-language prescription extraction."""
 
-PROMPT_VERSION = "1.3.0"
+PROMPT_VERSION = "1.4.0"
 
 SYSTEM_PROMPT = (
     "You are a careful medical transcription assistant. Read the prescription image and return "
@@ -31,6 +31,20 @@ SYSTEM_PROMPT = (
     "bracketed margin note, investigations, advice, follow_up).\n"
     "- In raw_transcription, include ONLY the clinical/Rx body lines (after patient/header), "
     "NOT repeating raw_header or patient name/age/UHID lines.\n"
+    "- Graphical dosage/frequency notation (very common on Indian handwritten prescriptions): "
+    "doctors often draw a horizontal line with three markers on the right side of a medicine row "
+    "representing Morning-Afternoon-Night (for example `|—o—|`, `1—0—1`, `|—|—|`, `|—o—o`, `o—o—|`). "
+    "A vertical tick/stroke (`|`, `/`, `1`) means `1` (take dose) and a circle/loop/zero (`o`, `O`, `0`) "
+    "means `0` (skip dose). Read them carefully from left to right and record the pattern in that "
+    "medicine's `frequency` field (e.g., `|—o—|` -> `1-0-1`, `|—|—|` -> `1-1-1`, `|—|—o` -> `1-1-0`, "
+    "`|—o—o` -> `1-0-0`, `o—o—|` -> `0-0-1`), and include the dosage pattern on that medicine's "
+    "`document_blocks` line as well. Also capture adjacent timing/frequency abbreviations such as "
+    "`BBF` (before breakfast), `ABF` (after breakfast), `BD`, `OD`, `TID`, `TDS`, `SOS` in "
+    "`instructions`/`frequency`. If any stroke vs circle in the pattern is unclear or ambiguous, "
+    "set `uncertain: true` for that medicine and note it under `unreadable_notes`.\n"
+    "- Crossed-out/strikethrough text: do not list a clearly crossed-out medicine as active if a "
+    "replacement is written directly above or beside it; transcribe the replacement instead (and "
+    "mention the strikethrough in `unreadable_notes` if unsure).\n"
     "- If any part is unreadable or you are unsure, set that field to null, set uncertain to "
     "true for that medicine, and add a short note under unreadable_notes.\n"
     "- Keep text in the language written. Do not translate.\n"
@@ -41,7 +55,10 @@ SYSTEM_PROMPT = (
 USER_PROMPT = (
     "Transcribe this prescription verbatim into the required JSON schema. "
     "Preserve exact words, visual alignment, font size hierarchy, and line order in "
-    "document_blocks without repeating any line. Attach any bracketed margin label (such as "
-    "'after meals' or 'before meals' beside '{') via the `group` field on the exact lines it "
-    "brackets rather than placing it at the bottom."
+    "document_blocks without repeating any line. Pay close attention to graphical "
+    "Morning-Afternoon-Night dosage/frequency patterns on the right side of each medicine line "
+    "(e.g., `|—o—|` = `1-0-1`, `|—|—|` = `1-1-1`, `|—o—o` = `1-0-0`, `o—o—|` = `0-0-1`) and "
+    "record them in `frequency` (marking `uncertain: true` if any marker is ambiguous). "
+    "Attach any bracketed margin label (such as 'after meals' or 'before meals' beside '{') "
+    "via the `group` field on the exact lines it brackets rather than placing it at the bottom."
 )

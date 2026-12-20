@@ -33,4 +33,6 @@ def _active_model_name(settings: Settings) -> str:
         return settings.openai_compat_model or "unconfigured"
     if settings.backend == "gemini":
         return settings.gemini_model
+    if settings.backend == "paddleocr":
+        return "PP-OCRv6 (ONNX)"
     return "unknown"

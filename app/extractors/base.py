@@ -94,6 +94,10 @@ def get_extractor(settings: Settings) -> Extractor:
             model=settings.gemini_model,
             timeout_s=settings.inference_timeout_s,
         )
+    if settings.backend == "paddleocr":
+        from app.extractors.paddle_ocr import PaddleOcrExtractor
+
+        return PaddleOcrExtractor(min_confidence=settings.paddleocr_min_confidence)
     raise ExtractionError(f"Unsupported backend: {settings.backend}")
 
 
@@ -122,6 +126,11 @@ async def check_extractor_health(settings: Settings) -> bool:
 
         if settings.backend == "gemini":
             return bool(settings.gemini_api_key.strip())
+
+        if settings.backend == "paddleocr":
+            from app.extractors.paddle_ocr import is_paddleocr_available
+
+            return is_paddleocr_available()
     except httpx.HTTPError:
         return False
 
