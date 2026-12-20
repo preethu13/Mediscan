@@ -208,7 +208,10 @@ async def patch_job(
 
         if payload.template is not None:
             job.template = payload.template
-            if payload.template != "custom" and "custom_template_id" not in payload.model_fields_set:
+            if (
+                payload.template != "custom"
+                and "custom_template_id" not in payload.model_fields_set
+            ):
                 job.custom_template_id = None
 
         if "custom_template_id" in payload.model_fields_set:

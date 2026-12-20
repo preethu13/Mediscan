@@ -135,7 +135,15 @@ async def run_job_pipeline(
 
         active_extractor = extractor or get_extractor(settings)
 
+        if _INFERENCE_SEMAPHORE.locked():
+            _update_job(engine, job_id, status=JobStatus.QUEUED.value)
+            logger.info("job_id=%s status=waiting_for_extractor", job_id)
+
         async with _INFERENCE_SEMAPHORE:
+            with Session(engine) as session:
+                if session.get(Job, job_id) is None:
+                    logger.info("job_id=%s status=skipped_deleted", job_id)
+                    return
             _update_job(engine, job_id, status=JobStatus.EXTRACTING.value)
             logger.info(
                 "job_id=%s status=extracting backend=%s pages=%d",
@@ -145,6 +153,10 @@ async def run_job_pipeline(
             )
             page_results: list[Prescription] = []
             for cleaned in processed_pages:
+                with Session(engine) as session:
+                    if session.get(Job, job_id) is None:
+                        logger.info("job_id=%s status=skipped_deleted", job_id)
+                        return
                 page_results.append(await active_extractor.extract(cleaned))
 
         merged = merge_prescriptions(page_results)

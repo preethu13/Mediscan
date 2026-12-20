@@ -3,10 +3,14 @@
 import {
   ArrowDown,
   ArrowUp,
+  BookmarkCheck,
+  Check,
+  CopyPlus,
   Eye,
   EyeOff,
   GripVertical,
   ImagePlus,
+  Plus,
   RotateCcw,
   Trash2,
   Upload,
@@ -20,6 +24,7 @@ import {
   type CustomSectionConfig,
   type CustomSectionId,
   type CustomTemplateConfig,
+  type SavedCustomTemplate,
 } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { inputClass } from './fields'
@@ -158,14 +163,20 @@ function cleanText(v: string | null): string | null {
 interface CustomTemplateModalProps {
   open: boolean
   api: Api
+  activeTemplateId: string | null
+  savedTemplates: SavedCustomTemplate[]
+  onSavedListChanged: () => void
   onClose: () => void
-  onSaved: (cfg: CustomTemplateConfig) => void
+  onSaved: (cfg: CustomTemplateConfig, savedId: string | null) => void
   onToast: (msg: string, tone?: 'error' | 'success') => void
 }
 
 export function CustomTemplateModal({
   open,
   api,
+  activeTemplateId,
+  savedTemplates,
+  onSavedListChanged,
   onClose,
   onSaved,
   onToast,
@@ -173,8 +184,10 @@ export function CustomTemplateModal({
   const [draft, setDraft] = useState<CustomTemplateConfig>(() =>
     JSON.parse(JSON.stringify(DEFAULT_CUSTOM_TEMPLATE)),
   )
+  const [editingId, setEditingId] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [deletingId, setDeletingId] = useState<string | null>(null)
   const [uploadingKind, setUploadingKind] = useState<'logo' | 'banner' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [dragIndex, setDragIndex] = useState<number | null>(null)
@@ -184,19 +197,30 @@ export function CustomTemplateModal({
     setLoading(true)
     setError(null)
     try {
-      const cfg = await api.getCustomTemplate()
-      setDraft(cfg)
+      const matched = activeTemplateId
+        ? savedTemplates.find((s) => s.id === activeTemplateId)
+        : undefined
+      if (matched) {
+        setDraft(JSON.parse(JSON.stringify(matched.config)))
+        setEditingId(matched.id)
+      } else {
+        const cfg = await api.getCustomTemplate()
+        setDraft(cfg)
+        setEditingId(null)
+      }
     } catch (e) {
       setError((e as Error).message || 'Could not load custom template.')
     } finally {
       setLoading(false)
     }
-  }, [api])
+  }, [api, activeTemplateId, savedTemplates])
 
   useEffect(() => {
     if (!open) return
     void loadConfig()
-  }, [open, loadConfig])
+    // Load initial draft when opening modal
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open])
 
   useEffect(() => {
     if (!open) return
@@ -252,24 +276,41 @@ export function CustomTemplateModal({
     }))
   }
 
-  const handleSave = async () => {
+  const buildPayload = (): CustomTemplateConfig => ({
+    ...draft,
+    name: draft.name.trim() || 'My Clinic Template',
+    clinic_title: cleanText(draft.clinic_title),
+    subtitle: cleanText(draft.subtitle),
+    doctor_line: cleanText(draft.doctor_line),
+    contact_line: cleanText(draft.contact_line),
+    footer_note: cleanText(draft.footer_note),
+    signature_text: cleanText(draft.signature_text),
+  })
+
+  const handleSave = async (asNew = false) => {
     setSaving(true)
     setError(null)
     try {
-      const payload: CustomTemplateConfig = {
-        ...draft,
-        name: draft.name.trim() || 'My Clinic Template',
-        clinic_title: cleanText(draft.clinic_title),
-        subtitle: cleanText(draft.subtitle),
-        doctor_line: cleanText(draft.doctor_line),
-        contact_line: cleanText(draft.contact_line),
-        footer_note: cleanText(draft.footer_note),
-        signature_text: cleanText(draft.signature_text),
+      const payload = buildPayload()
+      await api.saveCustomTemplate(payload)
+
+      let resultCfg = payload
+      let resultId: string | null = editingId
+      if (!asNew && editingId) {
+        const updated = await api.updateSavedTemplate(editingId, payload)
+        resultCfg = updated.config
+        resultId = updated.id
+        onToast(`Updated "${resultCfg.name}" and applied.`, 'success')
+      } else {
+        const created = await api.createSavedTemplate(payload)
+        resultCfg = created.config
+        resultId = created.id
+        setEditingId(created.id)
+        onToast(`Saved "${resultCfg.name}" to your templates.`, 'success')
       }
-      const saved = await api.saveCustomTemplate(payload)
-      setDraft(saved)
-      onSaved(saved)
-      onToast('Custom template saved and applied.', 'success')
+      setDraft(resultCfg)
+      onSavedListChanged()
+      onSaved(resultCfg, resultId)
     } catch (e) {
       const msg = (e as Error).message || 'Failed to save custom template.'
       setError(msg)
@@ -279,13 +320,33 @@ export function CustomTemplateModal({
     }
   }
 
+  const handleDeleteSaved = async (tpl: SavedCustomTemplate) => {
+    setDeletingId(tpl.id)
+    setError(null)
+    try {
+      await api.deleteSavedTemplate(tpl.id)
+      if (editingId === tpl.id) {
+        setEditingId(null)
+      }
+      onSavedListChanged()
+      onToast(`Removed "${tpl.config.name}" from saved templates.`, 'success')
+    } catch (e) {
+      const msg = (e as Error).message || 'Failed to delete saved template.'
+      setError(msg)
+      onToast(msg, 'error')
+    } finally {
+      setDeletingId(null)
+    }
+  }
+
   const handleReset = async () => {
     setSaving(true)
     setError(null)
     try {
       const reset = await api.resetCustomTemplate()
+      setEditingId(null)
       setDraft(reset)
-      onToast('Custom template reset to defaults.', 'success')
+      onToast('Started with fresh default template fields.', 'success')
     } catch (e) {
       const msg = (e as Error).message || 'Could not reset custom template.'
       setError(msg)
@@ -345,7 +406,98 @@ export function CustomTemplateModal({
               ))}
             </div>
           ) : (
-            <div className="grid gap-5 lg:grid-cols-2">
+            <div className="space-y-4">
+              {/* Saved Templates Library */}
+              <section className="space-y-2.5 rounded-xl border border-border/80 bg-muted/25 p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <BookmarkCheck className="size-4 text-primary" aria-hidden />
+                    <h3 className="font-heading text-xs font-semibold tracking-wider text-foreground uppercase">
+                      Saved Templates Library ({savedTemplates.length})
+                    </h3>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    disabled={saving || Boolean(uploadingKind)}
+                    onClick={() => {
+                      setEditingId(null)
+                      setDraft(JSON.parse(JSON.stringify(DEFAULT_CUSTOM_TEMPLATE)))
+                    }}
+                  >
+                    <Plus className="size-3" />
+                    New Blank Template
+                  </Button>
+                </div>
+
+                {savedTemplates.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    No saved templates yet. Customize a template below and save it so you can reuse it across future prescriptions.
+                  </p>
+                ) : (
+                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                    {savedTemplates.map((tpl) => {
+                      const isEditing = editingId === tpl.id
+                      return (
+                        <div
+                          key={tpl.id}
+                          className={cn(
+                            'flex items-center gap-2 rounded-lg border bg-card px-2.5 py-2 transition',
+                            isEditing
+                              ? 'border-primary ring-2 ring-primary/20'
+                              : 'border-border hover:border-primary/40',
+                          )}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDraft(JSON.parse(JSON.stringify(tpl.config)))
+                              setEditingId(tpl.id)
+                            }}
+                            className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                            title="Load into editor"
+                          >
+                            <span
+                              className="size-3 shrink-0 rounded-full border border-black/10"
+                              style={{ backgroundColor: tpl.config.accent_color }}
+                            />
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-xs font-semibold text-foreground">
+                                {tpl.config.name}
+                              </span>
+                              <span className="block truncate text-[10px] text-muted-foreground">
+                                {tpl.config.clinic_title || tpl.config.doctor_line || tpl.config.medicines_style}
+                              </span>
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onSaved(tpl.config, tpl.id)}
+                            title="Apply this template now"
+                            className="inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary/10 px-2 py-1 text-[11px] font-medium text-primary hover:bg-primary/20"
+                          >
+                            <Check className="size-3" />
+                            Use
+                          </button>
+                          <button
+                            type="button"
+                            disabled={deletingId === tpl.id}
+                            onClick={() => handleDeleteSaved(tpl)}
+                            aria-label={`Delete saved template ${tpl.config.name}`}
+                            title="Delete saved template"
+                            className="rounded-md p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-40"
+                          >
+                            <Trash2 className="size-3.5" />
+                          </button>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </section>
+
+              <div className="grid gap-5 lg:grid-cols-2">
               {/* Left column: Images & Headings */}
               <div className="space-y-4">
                 <section className="space-y-3 rounded-xl border border-border/80 bg-background/40 p-4">
@@ -710,6 +862,7 @@ export function CustomTemplateModal({
                   </ul>
                 </section>
               </div>
+              </div>
             </div>
           )}
         </div>
@@ -723,9 +876,9 @@ export function CustomTemplateModal({
             onClick={handleReset}
           >
             <RotateCcw className="size-3.5" />
-            Reset to Defaults
+            Reset Fields
           </Button>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               variant="ghost"
               size="sm"
@@ -734,12 +887,27 @@ export function CustomTemplateModal({
             >
               Cancel
             </Button>
+            {editingId && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={loading || saving || Boolean(uploadingKind)}
+                onClick={() => handleSave(true)}
+              >
+                <CopyPlus className="size-3.5" />
+                Save as New Preset
+              </Button>
+            )}
             <Button
               size="sm"
               disabled={loading || saving || Boolean(uploadingKind)}
-              onClick={handleSave}
+              onClick={() => handleSave(false)}
             >
-              {saving ? 'Saving…' : 'Save & Use Custom Template'}
+              {saving
+                ? 'Saving…'
+                : editingId
+                  ? 'Update & Use Template'
+                  : 'Save & Use Template'}
             </Button>
           </div>
         </div>

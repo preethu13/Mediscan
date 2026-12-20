@@ -29,8 +29,13 @@ class OllamaExtractor:
                 {"role": "user", "content": USER_PROMPT, "images": [image_b64]},
             ],
             "stream": False,
+            "think": False,
             "format": Prescription.model_json_schema(),
-            "options": {"temperature": 0},
+            "options": {
+                "temperature": 0,
+                "num_ctx": 4096,
+                "num_predict": 2048,
+            },
         }
         url = f"{self.base_url}/api/chat"
 

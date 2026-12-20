@@ -383,3 +383,84 @@ def test_custom_template_crud_upload_and_exports(
         assert del_res.status_code == 200
         assert del_res.json()["clinic_title"] is None
         assert del_res.json()["accent_color"] == "#0B7A75"
+
+
+def test_saved_custom_template_library_crud_and_reuse(
+    test_settings: Settings,
+    fake_extractor: FakeExtractor,
+) -> None:
+    app = create_app(settings_override=test_settings, extractor_override=fake_extractor)
+    with TestClient(app) as client:
+        assert client.get("/api/templates/custom/saved").json() == []
+        default_cfg = client.get("/api/templates/custom").json()
+
+        tpl1_res = client.post(
+            "/api/templates/custom/saved",
+            json={**default_cfg, "name": "Cardio Pad", "clinic_title": "Heart Care Clinic"},
+        )
+        assert tpl1_res.status_code == 201
+        tpl1_id = tpl1_res.json()["id"]
+
+        tpl2_res = client.post(
+            "/api/templates/custom/saved",
+            json={**default_cfg, "name": "Dental Pad", "clinic_title": "White Tusk Dental"},
+        )
+        assert tpl2_res.status_code == 201
+        tpl2_id = tpl2_res.json()["id"]
+
+        listed = client.get("/api/templates/custom/saved")
+        assert listed.status_code == 200
+        names = {item["config"]["name"] for item in listed.json()}
+        assert names == {"Cardio Pad", "Dental Pad"}
+
+        upd = client.put(
+            f"/api/templates/custom/saved/{tpl1_id}",
+            json={
+                **default_cfg,
+                "name": "Cardio Pad v2",
+                "clinic_title": "Heart Care Center",
+            },
+        )
+        assert upd.status_code == 200
+        assert upd.json()["config"]["clinic_title"] == "Heart Care Center"
+
+        up = client.post(
+            "/api/jobs",
+            files={"file": ("rx.jpg", make_image_bytes("JPEG"), "image/jpeg")},
+        )
+        assert up.status_code == 202
+        job_id = up.json()["job_id"]
+
+        bad_patch = client.patch(
+            f"/api/jobs/{job_id}",
+            json={"template": "custom", "custom_template_id": "missing-id"},
+        )
+        assert bad_patch.status_code == 404
+
+        ok_patch = client.patch(
+            f"/api/jobs/{job_id}",
+            json={"template": "custom", "custom_template_id": tpl1_id},
+        )
+        assert ok_patch.status_code == 200
+        assert ok_patch.json()["custom_template_id"] == tpl1_id
+
+        prev1 = client.get(f"/api/jobs/{job_id}/preview")
+        assert prev1.status_code == 200
+        assert "Heart Care Center" in prev1.text
+
+        prev2 = client.get(
+            f"/api/jobs/{job_id}/preview?template=custom&custom_template_id={tpl2_id}"
+        )
+        assert prev2.status_code == 200
+        assert "White Tusk Dental" in prev2.text
+
+        dl2 = client.get(
+            f"/api/jobs/{job_id}/download?format=pdf&template=custom&custom_template_id={tpl2_id}"
+        )
+        assert dl2.status_code == 200
+        assert dl2.content.startswith(b"%PDF")
+
+        del1 = client.delete(f"/api/templates/custom/saved/{tpl1_id}")
+        assert del1.status_code == 200
+        assert client.get(f"/api/templates/custom/saved/{tpl1_id}").status_code == 404
+        assert client.get(f"/api/jobs/{job_id}").json()["custom_template_id"] is None

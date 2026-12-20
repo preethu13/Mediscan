@@ -15,7 +15,14 @@ import {
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { Api } from '@/lib/api'
-import type { ExportFormat, JobDetail, Prescription, SaveStatus, TemplateName } from '@/lib/types'
+import type {
+  ExportFormat,
+  JobDetail,
+  Prescription,
+  SaveStatus,
+  SavedCustomTemplate,
+  TemplateName,
+} from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { CustomTemplateModal } from './custom-template-modal'
 import { EditForm } from './edit-form'
@@ -26,10 +33,13 @@ interface ResultViewProps {
   job: JobDetail
   rx: Prescription
   template: TemplateName
+  customTemplateId: string | null
+  savedTemplates: SavedCustomTemplate[]
   saveStatus: SaveStatus
   update: (fn: (rx: Prescription) => Prescription) => void
   flush: () => Promise<void>
-  onTemplate: (t: TemplateName) => Promise<void>
+  onTemplate: (t: TemplateName, customId?: string | null) => Promise<void>
+  onSavedTemplatesChanged: () => void
   onDownload: (f: ExportFormat) => void
   onToast?: (msg: string, tone?: 'error' | 'success') => void
 }
@@ -116,10 +126,13 @@ export function ResultView({
   job,
   rx,
   template,
+  customTemplateId,
+  savedTemplates,
   saveStatus,
   update,
   flush,
   onTemplate,
+  onSavedTemplatesChanged,
   onDownload,
   onToast,
 }: ResultViewProps) {
@@ -137,7 +150,14 @@ export function ResultView({
   }
 
   const multiPage = job.mime === 'application/pdf' || job.page_count > 1
-  const preview = tab === 'preview' ? api.preview(job.id, template, version) : null
+  const preview =
+    tab === 'preview' ? api.preview(job.id, template, version, customTemplateId) : null
+  const selectValue =
+    template === 'custom' &&
+    customTemplateId &&
+    savedTemplates.some((s) => s.id === customTemplateId)
+      ? `saved:${customTemplateId}`
+      : template
 
   return (
     <div className="mx-auto flex w-full max-w-[1500px] flex-col gap-4 px-4 py-5 lg:h-[calc(100dvh-7.5rem)]">
@@ -178,18 +198,32 @@ export function ResultView({
               </label>
               <select
                 id="template-select"
-                value={template}
+                value={selectValue}
                 onChange={async (e) => {
-                  await onTemplate(e.target.value as TemplateName)
+                  const val = e.target.value
+                  if (val.startsWith('saved:')) {
+                    await onTemplate('custom', val.slice('saved:'.length))
+                  } else {
+                    await onTemplate(val as TemplateName, null)
+                  }
                   setVersion((v) => v + 1)
                   if (tab === 'preview') setPreviewLoading(true)
                 }}
-                className="h-9 rounded-lg border border-input bg-background px-2 text-sm focus:border-primary focus:outline-none"
+                className="h-9 max-w-[200px] rounded-lg border border-input bg-background px-2 text-sm focus:border-primary focus:outline-none"
               >
                 <option value="plain">Exact (As Written)</option>
                 <option value="classic">Classic template</option>
                 <option value="modern">Modern template</option>
                 <option value="custom">Custom template</option>
+                {savedTemplates.length > 0 && (
+                  <optgroup label="Saved Doctor Templates">
+                    {savedTemplates.map((st) => (
+                      <option key={st.id} value={`saved:${st.id}`}>
+                        {st.config.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
               <button
                 type="button"
@@ -222,7 +256,7 @@ export function ResultView({
                   </div>
                 )}
                 <iframe
-                  key={`${template}-${version}`}
+                  key={`${template}-${customTemplateId ?? ''}-${version}`}
                   title="Digital prescription preview"
                   className="h-full w-full bg-muted"
                   onLoad={() => setPreviewLoading(false)}
@@ -237,11 +271,14 @@ export function ResultView({
       <CustomTemplateModal
         open={customModalOpen}
         api={api}
+        activeTemplateId={template === 'custom' ? customTemplateId : null}
+        savedTemplates={savedTemplates}
+        onSavedListChanged={onSavedTemplatesChanged}
         onClose={() => setCustomModalOpen(false)}
         onToast={(msg, tone) => onToast?.(msg, tone)}
-        onSaved={async () => {
+        onSaved={async (_cfg, savedId) => {
           setCustomModalOpen(false)
-          await onTemplate('custom')
+          await onTemplate('custom', savedId)
           setVersion((v) => v + 1)
           if (tab === 'preview') setPreviewLoading(true)
         }}

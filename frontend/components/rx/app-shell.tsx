@@ -27,6 +27,7 @@ export function AppShell() {
   const [pendingName, setPendingName] = useState<string | null>(null)
   const [rx, setRx] = useState<Prescription | null>(null)
   const [template, setTemplate] = useState<TemplateName>('plain')
+  const [customTemplateId, setCustomTemplateId] = useState<string | null>(null)
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle')
   const [uploading, setUploading] = useState(false)
   const [retrying, setRetrying] = useState(false)
@@ -38,6 +39,7 @@ export function AppShell() {
 
   const rxRef = useRef<Prescription | null>(null)
   const templateRef = useRef<TemplateName>('plain')
+  const customTemplateIdRef = useRef<string | null>(null)
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pendingRef = useRef(false)
 
@@ -60,13 +62,21 @@ export function AppShell() {
   const maxUploadMb = health.data?.max_upload_mb ?? MAX_UPLOAD_MB
   const history = useSWR(['jobs', demo], () => api.listJobs(50), { shouldRetryOnError: false })
   const refreshHistory = history.mutate
+  const savedTemplates = useSWR(['saved-templates', demo], () => api.listSavedTemplates(), {
+    shouldRetryOnError: false,
+  })
+  const refreshSavedTemplates = useCallback(() => {
+    void savedTemplates.mutate()
+  }, [savedTemplates])
 
   const enterResult = useCallback((detail: JobDetail) => {
     setJob(detail)
     rxRef.current = detail.edited_json
     templateRef.current = detail.template ?? 'plain'
+    customTemplateIdRef.current = detail.custom_template_id ?? null
     setRx(detail.edited_json)
     setTemplate(detail.template ?? 'plain')
+    setCustomTemplateId(detail.custom_template_id ?? null)
     setSaveStatus('idle')
     setView('result')
   }, [])
@@ -150,7 +160,7 @@ export function AppShell() {
   }
 
   const saveNow = useCallback(
-    async (extra?: { template?: TemplateName }) => {
+    async (extra?: { template?: TemplateName; custom_template_id?: string | null }) => {
       if (timerRef.current) clearTimeout(timerRef.current)
       pendingRef.current = false
       if (!job || !rxRef.current) return
@@ -184,17 +194,20 @@ export function AppShell() {
     [saveNow],
   )
 
-  const changeTemplate = async (t: TemplateName) => {
+  const changeTemplate = async (t: TemplateName, nextCustomId: string | null = null) => {
+    const effectiveCustomId = t === 'custom' ? nextCustomId : null
     setTemplate(t)
+    setCustomTemplateId(effectiveCustomId)
     templateRef.current = t
-    await saveNow({ template: t })
+    customTemplateIdRef.current = effectiveCustomId
+    await saveNow({ template: t, custom_template_id: effectiveCustomId })
   }
 
   const download = async (f: ExportFormat) => {
     if (!job) return
     await flush()
     try {
-      await api.download(job.id, f, templateRef.current)
+      await api.download(job.id, f, templateRef.current, customTemplateIdRef.current)
     } catch (e) {
       notify(errMsg(e))
     }
@@ -311,10 +324,13 @@ export function AppShell() {
             job={job}
             rx={rx}
             template={template}
+            customTemplateId={customTemplateId}
+            savedTemplates={savedTemplates.data ?? []}
             saveStatus={saveStatus}
             update={update}
             flush={flush}
             onTemplate={changeTemplate}
+            onSavedTemplatesChanged={refreshSavedTemplates}
             onDownload={download}
             onToast={notify}
           />
