@@ -1,8 +1,6 @@
 'use client'
 
-import { Check, HeartPulse, Loader2, RotateCcw, Upload, XCircle } from 'lucide-react'
-import { useEffect, useState } from 'react'
-import { formatElapsed, parseUtc } from '@/lib/rx-utils'
+import { Check, Loader2, RotateCcw, Upload, XCircle } from 'lucide-react'
 import type { JobDetail, JobStatus } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
@@ -26,17 +24,6 @@ interface ProcessingProps {
 export function ProcessingView({ job, imageUrl, fileName, retrying, onCancel, onRetry, onUploadAnother }: ProcessingProps) {
   const status: JobStatus = job?.status ?? 'queued'
   const failed = status === 'failed'
-  const done = status === 'ready' || failed
-  const [now, setNow] = useState(() => Date.now())
-
-  useEffect(() => {
-    if (done) return
-    const t = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(t)
-  }, [done])
-
-  const startedAt = job ? parseUtc(job.created_at).getTime() : now
-  const elapsed = job ? (done ? parseUtc(job.updated_at).getTime() - startedAt : now - startedAt) : 0
   const currentIndex = STEPS.findIndex((s) => s.status === status)
 
   return (
@@ -59,15 +46,9 @@ export function ProcessingView({ job, imageUrl, fileName, retrying, onCancel, on
       </section>
 
       <section className="animate-rise flex flex-col gap-6 rounded-3xl border border-border bg-card/90 p-6 shadow-xl backdrop-blur md:p-8" style={{ animationDelay: '100ms' }}>
-        <div className="flex items-start justify-between gap-4">
-          <div className="min-w-0">
-            <p className="text-xs font-medium tracking-wider text-muted-foreground uppercase">{failed ? 'Extraction failed' : 'Digitizing'}</p>
-            <h1 className="truncate font-heading text-2xl font-semibold">{job?.original_name ?? fileName ?? 'Prescription'}</h1>
-          </div>
-          <div className="flex shrink-0 items-center gap-2 rounded-xl bg-muted px-3 py-2 font-mono text-lg tabular-nums" aria-label={`Elapsed ${formatElapsed(elapsed)}`}>
-            <HeartPulse className={cn('size-4 text-accent', !done && 'animate-heartbeat')} aria-hidden />
-            {formatElapsed(elapsed)}
-          </div>
+        <div className="min-w-0">
+          <p className="text-xs font-medium tracking-wider text-muted-foreground uppercase">{failed ? 'Extraction failed' : 'Digitizing'}</p>
+          <h1 className="truncate font-heading text-2xl font-semibold">{job?.original_name ?? fileName ?? 'Prescription'}</h1>
         </div>
 
         <ol className="flex flex-col" aria-label="Progress">

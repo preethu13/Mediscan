@@ -144,6 +144,7 @@ class Prescription(BaseModel):
     raw_transcription: str | None = None
     document_blocks: list[DocumentBlock] = Field(default_factory=list)
     legibility: Literal["high", "medium", "low"] = "medium"
+    confidence_score: float | None = Field(default=None, ge=0.0, le=1.0)
     unreadable_notes: list[str] = Field(default_factory=list)
 
     @field_validator("patient", mode="before")

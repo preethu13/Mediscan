@@ -107,3 +107,26 @@ def test_classify_ocr_lines_populates_sections_for_templates() -> None:
         assert "Augmentin" in html
         assert "Enzoflam" in html
         assert "No medications listed." not in html
+
+
+def test_classify_bulleted_prefixless_medicines() -> None:
+    from app.render.html import render_prescription_html
+
+    spans = [
+        OcrSpan("28/04/26", 0.95, x_min=700, x_max=920, y_min=20, y_max=45),
+        OcrSpan("- Denghaevane 500ng tdo", 0.90, x_min=60, x_max=600, y_min=80, y_max=108),
+        OcrSpan("- decant crane 2ml. (3).", 0.90, x_min=60, x_max=600, y_min=130, y_max=158),
+        OcrSpan("- Xorobet Jowlor (1) 2ugd", 0.90, x_min=60, x_max=600, y_min=180, y_max=208),
+        OcrSpan("= Budecort en y ota", 0.90, x_min=60, x_max=600, y_min=230, y_max=258),
+    ]
+
+    rx = build_prescription_from_ocr(spans, image_width=1000)
+
+    assert len(rx.medicines) == 4
+    assert rx.medicines[0].name == "Denghaevane tdo"
+    assert rx.medicines[0].strength == "500mg"
+    assert rx.medicines[0].uncertain is True
+    assert rx.medicines[1].strength == "2ml"
+    assert rx.medicines[1].dose == "Qty: 3"
+    assert rx.medicines[2].dose == "Qty: 1"
+    assert "No medications listed." not in render_prescription_html(rx, template="custom")

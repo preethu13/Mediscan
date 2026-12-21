@@ -296,6 +296,7 @@ def build_prescription_from_ocr(
         raw_transcription="\n".join(lines),
         document_blocks=blocks,
         legibility=legibility,
+        confidence_score=round(float(avg_score), 3),
         unreadable_notes=low_conf_notes[:12],
     )
     rx = classify_ocr_lines(classified_lines, base_rx)

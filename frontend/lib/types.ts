@@ -128,6 +128,7 @@ export interface Prescription {
   raw_transcription: string | null
   document_blocks: DocumentBlock[]
   legibility: 'high' | 'medium' | 'low'
+  confidence_score?: number | null
   unreadable_notes: string[]
 }
 

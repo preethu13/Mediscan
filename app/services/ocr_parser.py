@@ -161,28 +161,60 @@ def _extract_freq(match: re.Match[str] | None) -> str | None:
     return cleaned
 
 
+_BULLET_MED_RE = re.compile(r"^\s*[-–—=•*→]+\s*(.+)$")
+_QTY_PAREN_RE = re.compile(r"\((\d{1,3})\)")
+_STAMP_OR_SIG_RE = re.compile(
+    r"\b(mpps|colegio|medico|cirujano|bolivariana|venezuela|maracaibo|emergencia|"
+    r"signature|signed|seal|stamp)\b",
+    re.IGNORECASE,
+)
+
+
 def _extract_medicine_from_line(
     line: str,
     avg_score: float,
 ) -> Medicine | None:
-    """Parse a medication line into a Medicine object when a clear form/marker is present."""
+    """Parse a medication line into a Medicine object.
+
+    First matches explicit form prefixes (Tab., Cap., Syp., etc.). If absent,
+    falls back to bulleted lines (e.g. '- Drug 500mg tds') or lines with a clear
+    dosage strength (e.g. 'Drug 10mg') so prefix-less prescriptions still populate
+    Medications across Classic/Modern/Custom templates (flagged uncertain=True).
+    """
     norm = _normalize(line)
-    # Strip trailing clinic/footer lines that accidentally mention "nebulization" etc.
-    if _TIMING_FOOTER_RE.search(norm) or _CLINIC_RE.search(norm):
+    # Strip trailing clinic/footer lines or stamp lines.
+    if (
+        _TIMING_FOOTER_RE.search(norm)
+        or _CLINIC_RE.search(norm)
+        or _STAMP_OR_SIG_RE.search(norm)
+    ):
         return None
 
     match = _MED_PREFIX_RE.search(norm)
-    if match is None:
-        return None
+    used_fallback = False
+    form: str | None = None
 
-    raw_prefix = match.group(1).lower()
-    form = _MED_FORM_MAP.get(raw_prefix, raw_prefix.title())
-
-    # Preserve "Electral" / "ORS" as the name itself rather than stripping it.
-    if raw_prefix in {"ors", "electral"}:
-        name_region = norm[match.start(1) :]
+    if match is not None:
+        raw_prefix = match.group(1).lower()
+        form = _MED_FORM_MAP.get(raw_prefix, raw_prefix.title())
+        # Preserve "Electral" / "ORS" as the name itself rather than stripping it.
+        if raw_prefix in {"ors", "electral"}:
+            name_region = norm[match.start(1) :]
+        else:
+            name_region = norm[match.end() :]
     else:
-        name_region = norm[match.end() :]
+        bullet_m = _BULLET_MED_RE.match(norm)
+        has_strength = _STRENGTH_RE.search(norm) is not None
+        has_qty = _QTY_PAREN_RE.search(norm) is not None
+        has_freq = _FREQ_RE.search(norm) is not None
+        if bullet_m and len(re.findall(r"[A-Za-z]{3,}", bullet_m.group(1))) >= 1:
+            name_region = bullet_m.group(1).strip()
+            used_fallback = True
+        elif has_strength and (has_freq or has_qty or len(re.findall(r"[A-Za-z]{3,}", norm)) >= 1):
+            name_region = norm
+            used_fallback = True
+        else:
+            return None
 
     strength_match = _STRENGTH_RE.search(name_region)
     strength = _clean_strength(strength_match.group(1)) if strength_match else None
@@ -196,6 +228,9 @@ def _extract_medicine_from_line(
     inst_match = _INSTRUCTION_RE.search(norm)
     instructions = inst_match.group(1).strip() if inst_match else None
 
+    qty_match = _QTY_PAREN_RE.search(name_region) if used_fallback else None
+    dose = f"Qty: {qty_match.group(1)}" if qty_match else None
+
     # Clean medicine name by trimming frequency/duration/instruction tokens after the drug name.
     name_cut = len(name_region)
     for rx in (_FREQ_RE, _DURATION_RE, _INSTRUCTION_RE):
@@ -207,6 +242,8 @@ def _extract_medicine_from_line(
         clean_name = (
             name_region[: strength_match.start()] + " " + name_region[strength_match.end() : name_cut]
         )
+    if qty_match:
+        clean_name = _QTY_PAREN_RE.sub("", clean_name)
     clean_name = re.sub(r"\s+", " ", clean_name).strip(" .,-:;—–/\\|")
     clean_name = _LEADING_NOISE_RE.sub("", clean_name).strip()
     clean_name = _TRAILING_FREQ_TOKEN_RE.sub("", clean_name).strip(" .,-:;—–/\\|")
@@ -216,15 +253,19 @@ def _extract_medicine_from_line(
         return None
     if len(clean_name) <= 1 and not strength:
         return None
+    # Guard fallback against pure short words like "- ok" or date/ID lines.
+    if used_fallback and _DATE_RE.search(norm) and not strength:
+        return None
 
     return Medicine(
         name=clean_name or None,
         strength=strength,
         form=form,
+        dose=dose,
         frequency=frequency,
         duration=duration,
         instructions=instructions,
-        uncertain=avg_score < 0.88,
+        uncertain=used_fallback or (avg_score < 0.88),
     )
 
 

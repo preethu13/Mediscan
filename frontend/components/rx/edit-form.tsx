@@ -55,11 +55,40 @@ export function EditForm({ rx, update }: { rx: Prescription; update: Update }) {
   const lines = (arr: string[]) => arr.join('\n')
   const split = (v: string) => v.split('\n')
 
+  const totalMeds = rx.medicines.length
+  const uncertainMeds = rx.medicines.filter((m) => m.uncertain).length
+  const certainMeds = totalMeds - uncertainMeds
+  const hasRealScore = typeof rx.confidence_score === 'number'
+  const basePct = hasRealScore
+    ? Math.round(rx.confidence_score! * 100)
+    : rx.legibility === 'high'
+      ? 90
+      : rx.legibility === 'medium'
+        ? 72
+        : 45
+  const penalty =
+    !hasRealScore && totalMeds > 0
+      ? Math.round((uncertainMeds / totalMeds) * 20)
+      : 0
+  const displayPct = Math.max(0, Math.min(100, basePct - penalty))
+  const toneClass =
+    displayPct >= 85
+      ? 'bg-emerald-500 text-emerald-600 dark:text-emerald-400'
+      : displayPct >= 65
+        ? 'bg-amber-500 text-amber-600 dark:text-amber-400'
+        : 'bg-destructive text-destructive'
+  const barBg =
+    displayPct >= 85
+      ? 'bg-emerald-500'
+      : displayPct >= 65
+        ? 'bg-amber-500'
+        : 'bg-destructive'
+
   return (
     <div className="flex flex-col gap-4">
       <Section
         icon={<Eye className="size-4" />}
-        title="Legibility"
+        title="Legibility & Confidence"
         action={
           <div role="radiogroup" aria-label="Page legibility" className="flex rounded-lg border border-border bg-muted p-0.5">
             {LEGIBILITY.map((l) => (
@@ -77,6 +106,38 @@ export function EditForm({ rx, update }: { rx: Prescription; update: Update }) {
           </div>
         }
       >
+        <div className="flex flex-col gap-2 rounded-xl border border-border/80 bg-background/60 p-3">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="font-medium text-foreground">
+              {hasRealScore ? 'OCR confidence' : 'Estimated confidence'}
+            </span>
+            <span className={cn('font-mono text-sm font-semibold tabular-nums', toneClass.split(' ').slice(1).join(' '))}>
+              {displayPct}%
+            </span>
+          </div>
+          <div className="h-2 w-full overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuenow={displayPct} aria-valuemin={0} aria-valuemax={100}>
+            <div className={cn('h-full rounded-full transition-all duration-300', barBg)} style={{ width: `${displayPct}%` }} />
+          </div>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+            <span>
+              {totalMeds === 0
+                ? 'No medications extracted'
+                : `${certainMeds}/${totalMeds} meds clear${uncertainMeds > 0 ? ` · ${uncertainMeds} to verify` : ''}`}
+            </span>
+            <span>·</span>
+            <span>
+              {rx.unreadable_notes.length === 0
+                ? '0 warnings'
+                : `${rx.unreadable_notes.length} note${rx.unreadable_notes.length === 1 ? '' : 's'} flagged`}
+            </span>
+          </div>
+          <p className="text-[11px] leading-snug text-muted-foreground/80">
+            {hasRealScore
+              ? 'Average character confidence reported by OCR — not verified clinical accuracy.'
+              : 'Estimated from page legibility and flagged fields — not verified clinical accuracy.'}
+          </p>
+        </div>
+
         {rx.unreadable_notes.length > 0 ? (
           <div role="alert" className="flex gap-3 rounded-xl border border-accent/40 bg-accent/10 p-3 text-sm">
             <AlertTriangle className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden />
