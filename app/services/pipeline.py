@@ -11,6 +11,7 @@ from app.config import Settings
 from app.db import Job, utcnow
 from app.extractors.base import ExtractionError, Extractor, get_extractor
 from app.schemas import JobStatus, Prescription
+from app.services.ocr_parser import rescue_unclassified_prescription
 from app.services.preprocess import PreprocessingError, preprocess_image, rasterize_pdf
 from app.storage.base import Storage
 
@@ -159,7 +160,7 @@ async def run_job_pipeline(
                         return
                 page_results.append(await active_extractor.extract(cleaned))
 
-        merged = merge_prescriptions(page_results)
+        merged = rescue_unclassified_prescription(merge_prescriptions(page_results))
         payload = merged.model_dump()
         duration_ms = int((time.perf_counter() - started) * 1000)
 

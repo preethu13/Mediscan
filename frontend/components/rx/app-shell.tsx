@@ -237,10 +237,13 @@ export function AppShell() {
 
   const retry = async () => {
     if (!jobId) return
+    if (timerRef.current) clearTimeout(timerRef.current)
+    pendingRef.current = false
     setRetrying(true)
     try {
       await api.retryJob(jobId)
       setJob((j) => (j ? { ...j, status: 'queued', error: null, created_at: new Date().toISOString() } : j))
+      setView('processing')
       await polling.mutate()
     } catch (e) {
       notify(errMsg(e))
@@ -331,6 +334,8 @@ export function AppShell() {
             flush={flush}
             onTemplate={changeTemplate}
             onSavedTemplatesChanged={refreshSavedTemplates}
+            retrying={retrying}
+            onRetry={retry}
             onDownload={download}
             onToast={notify}
           />

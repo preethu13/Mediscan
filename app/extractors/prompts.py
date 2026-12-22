@@ -1,6 +1,6 @@
 """System and user prompts for vision-language prescription extraction."""
 
-PROMPT_VERSION = "1.4.0"
+PROMPT_VERSION = "1.5.0"
 
 SYSTEM_PROMPT = (
     "You are a careful medical transcription assistant. Read the prescription image and return "
@@ -45,6 +45,11 @@ SYSTEM_PROMPT = (
     "- Crossed-out/strikethrough text: do not list a clearly crossed-out medicine as active if a "
     "replacement is written directly above or beside it; transcribe the replacement instead (and "
     "mention the strikethrough in `unreadable_notes` if unsure).\n"
+    "- Unheaded / plain notes: even when there is NO 'Rx', 'Medications', or 'Advice' heading "
+    "and NO 'Tab.'/'Cap.' prefix, STILL classify every drug/medicine name (e.g. 'Dolo 650mg', "
+    "'Paracetamol 500mg', 'Cetirizine 1-1-1') into `medicines[]` (with `uncertain: true` if unsure), "
+    "and every lifestyle/diet/general instruction (e.g. 'Exercise daily', 'Rest', 'Drink water', "
+    "'Avoid oily food') into `advice`. NEVER dump medicine names only into `unreadable_notes`.\n"
     "- If any part is unreadable or you are unsure, set that field to null, set uncertain to "
     "true for that medicine, and add a short note under unreadable_notes.\n"
     "- Keep text in the language written. Do not translate.\n"

@@ -130,3 +130,98 @@ def test_classify_bulleted_prefixless_medicines() -> None:
     assert rx.medicines[1].dose == "Qty: 3"
     assert rx.medicines[2].dose == "Qty: 1"
     assert "No medications listed." not in render_prescription_html(rx, template="custom")
+
+
+def test_rescue_unclassified_notes_into_sections() -> None:
+    from app.render.html import render_prescription_html
+    from app.schemas import DocumentBlock, Prescription
+    from app.services.ocr_parser import rescue_unclassified_prescription
+
+    rx = Prescription(
+        medicines=[],
+        unreadable_notes=[
+            "Dolo 650mg - uncertain: true",
+            "Paracetamol 500mg - uncertain: true",
+            "Citrizine - uncertain: true",
+        ],
+        document_blocks=[
+            DocumentBlock(text="Dolo 650mg 1-0-1"),
+            DocumentBlock(text="Paracetamol 500mg 1-0-1"),
+            DocumentBlock(text="Citrizine 1-1-1"),
+            DocumentBlock(text="Exercise daily"),
+        ],
+    )
+
+    fixed = rescue_unclassified_prescription(rx)
+
+    names = [m.name for m in fixed.medicines]
+    assert "Dolo" in names
+    assert "Paracetamol" in names
+    assert "Citrizine" in names
+    assert all(m.uncertain is True for m in fixed.medicines)
+    assert fixed.advice is not None
+    assert fixed.advice.rstrip(".") == "Exercise daily"
+    assert fixed.unreadable_notes == []
+
+    html = render_prescription_html(fixed, template="custom")
+    assert "Dolo" in html
+    assert "Paracetamol" in html
+    assert "Citrizine" in html
+    assert "Exercise daily" in html
+    assert "No medications listed." not in html
+
+
+def test_rescue_strips_free_text_uncertain_and_deduplicates() -> None:
+    from app.schemas import DocumentBlock, Prescription
+    from app.services.ocr_parser import rescue_unclassified_prescription
+
+    rx = Prescription(
+        medicines=[],
+        unreadable_notes=[
+            "Dolo 650mg - uncertain: the pattern is unclear",
+            "Paracetamol 500mg - uncertain: the pattern is unclear",
+            "Cetirizine - uncertain: the pattern is unclear.",
+        ],
+        document_blocks=[
+            DocumentBlock(text="Dolo 650mg"),
+            DocumentBlock(text="Paracetamol 500mg"),
+            DocumentBlock(text="Cetirizine 1-1-1"),
+            DocumentBlock(text="Exercise daily"),
+        ],
+    )
+
+    fixed = rescue_unclassified_prescription(rx)
+
+    names = [m.name for m in fixed.medicines]
+    assert names == ["Dolo", "Paracetamol", "Cetirizine"]
+    assert all("uncertain" not in (m.name or "").lower() for m in fixed.medicines)
+    assert fixed.advice is not None
+    assert fixed.advice.rstrip(".") == "Exercise daily"
+    assert fixed.unreadable_notes == []
+
+
+def test_rescue_reads_raw_transcription_and_backfills_frequency() -> None:
+    from app.schemas import DocumentBlock, Medicine, Prescription
+    from app.services.ocr_parser import rescue_unclassified_prescription
+
+    rx = Prescription(
+        medicines=[
+            Medicine(name="Dolo", strength="650mg", uncertain=True),
+            Medicine(name="Paracetamol 1", strength="500mg", uncertain=True),
+        ],
+        raw_transcription="Dolo 650mg - 1-0-1\nParacetamol 1-500mg 1-0-1\nCetirizine 1-1-1\nExercise daily.",
+        document_blocks=[
+            DocumentBlock(text="Dolo 650mg"),
+            DocumentBlock(text="Paracetamol 1-500mg"),
+            DocumentBlock(text="Cetirizine"),
+            DocumentBlock(text="Exercise daily"),
+        ],
+        unreadable_notes=[],
+    )
+
+    fixed = rescue_unclassified_prescription(rx)
+
+    assert [m.name for m in fixed.medicines] == ["Dolo", "Paracetamol 1", "Cetirizine"]
+    assert [m.frequency for m in fixed.medicines] == ["1-0-1", "1-0-1", "1-1-1"]
+    assert fixed.advice is not None
+    assert fixed.advice.rstrip(".") == "Exercise daily"

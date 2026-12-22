@@ -112,7 +112,8 @@ _INVESTIGATION_RE = re.compile(
 )
 _ADVICE_RE = re.compile(
     r"\b(rest\s+for|bed\s+rest|plenty\s+of\s+fluids?|drink\s+water|avoid\s+|diet|steam|"
-    r"salt\s+water\s+gargle|warm\s+water|advice\s*[:\-])\b",
+    r"salt\s+water\s+gargle|warm\s+water|advice\s*[:\-]|ex[ae]rcise|walk\s+daily|yoga|"
+    r"sleep\s+well|hydrate|fluids?)\b",
     re.IGNORECASE,
 )
 _FOLLOW_UP_RE = re.compile(
@@ -210,7 +211,7 @@ def _extract_medicine_from_line(
         if bullet_m and len(re.findall(r"[A-Za-z]{3,}", bullet_m.group(1))) >= 1:
             name_region = bullet_m.group(1).strip()
             used_fallback = True
-        elif has_strength and (has_freq or has_qty or len(re.findall(r"[A-Za-z]{3,}", norm)) >= 1):
+        elif (has_strength or has_freq) and len(re.findall(r"[A-Za-z]{3,}", norm)) >= 1:
             name_region = norm
             used_fallback = True
         else:
@@ -456,5 +457,119 @@ def classify_ocr_lines(
             "investigations": investigations,
             "advice": "\n".join(advice_parts) if advice_parts else None,
             "follow_up": follow_up,
+        }
+    )
+
+
+_UNCERTAIN_SUFFIX_RE = re.compile(
+    r"\s*[-–—,:;(\[]?\s*uncertain(?:\s*[:=].*)?[\)\]]?\s*$",
+    re.IGNORECASE,
+)
+
+
+def rescue_unclassified_prescription(rx: Prescription) -> Prescription:
+    """Route medicines/advice stranded in unreadable_notes or unheaded blocks into sections.
+
+    Guards against VLMs (like qwen2.5vl:3b) that place unheaded drugs in unreadable_notes
+    with '- uncertain: true' instead of populating medicines[], or leave advice like
+    'Exercise daily' only in document_blocks/raw_transcription.
+    """
+    existing_med_keys = {
+        re.sub(r"[^a-z0-9]+", "", (m.name or "").lower())
+        for m in rx.medicines
+        if m.name
+    }
+    rescued_meds = list(rx.medicines)
+    advice_parts = [rx.advice.strip()] if rx.advice and rx.advice.strip() else []
+    kept_notes: list[str] = []
+
+    def _maybe_add_med(med: Medicine, force_uncertain: bool) -> bool:
+        key = re.sub(r"[^a-z0-9]+", "", (med.name or "").lower())
+        if not key:
+            return False
+        if key in existing_med_keys:
+            # Backfill missing frequency/strength/duration/instructions from richer source lines.
+            for existing in rescued_meds:
+                ekey = re.sub(r"[^a-z0-9]+", "", (existing.name or "").lower())
+                if ekey == key:
+                    if not existing.frequency and med.frequency:
+                        existing.frequency = med.frequency
+                    if not existing.strength and med.strength:
+                        existing.strength = med.strength
+                    if not existing.duration and med.duration:
+                        existing.duration = med.duration
+                    if not existing.instructions and med.instructions:
+                        existing.instructions = med.instructions
+                    break
+            return False
+        if force_uncertain:
+            med.uncertain = True
+        existing_med_keys.add(key)
+        rescued_meds.append(med)
+        return True
+
+    def _maybe_add_advice(line: str) -> None:
+        cleaned = line.strip()
+        if not cleaned:
+            return
+        norm_key = re.sub(r"[^a-z0-9]+", "", cleaned.lower())
+        if all(
+            norm_key != re.sub(r"[^a-z0-9]+", "", existing.lower())
+            for existing in advice_parts
+        ):
+            advice_parts.append(cleaned)
+
+    # 1) Rescue items stranded in unreadable_notes (e.g. "Dolo 650mg - uncertain: true").
+    for note in rx.unreadable_notes:
+        raw_note = note.strip()
+        if not raw_note:
+            continue
+        unc_match = _UNCERTAIN_SUFFIX_RE.search(raw_note)
+        is_uncertain_note = bool(
+            unc_match and not raw_note.lower().rstrip(".").endswith("false")
+        )
+        cleaned_note = _UNCERTAIN_SUFFIX_RE.sub("", raw_note).strip(" .,-:;—–")
+        if not cleaned_note:
+            continue
+
+        if _ADVICE_RE.search(cleaned_note):
+            _maybe_add_advice(cleaned_note)
+            continue
+
+        med = _extract_medicine_from_line(cleaned_note, avg_score=0.7 if is_uncertain_note else 0.9)
+        if med is None and unc_match and re.match(r"^[A-Za-z][A-Za-z0-9.\s\-]{2,40}$", cleaned_note):
+            # Handle bare drug names explicitly tagged "- uncertain: true" (e.g. "Citrizine").
+            med = Medicine(name=cleaned_note, uncertain=True)
+
+        if med is not None:
+            _maybe_add_med(med, force_uncertain=is_uncertain_note or unc_match is not None)
+            continue
+
+        kept_notes.append(raw_note)
+
+    # 2) Rescue clear medicines & advice from BOTH raw_transcription and document_blocks
+    #    (VLMs often keep '1-0-1' / '1-1-1' only in raw_transcription while omitting it from blocks).
+    candidate_lines: list[str] = []
+    if rx.raw_transcription:
+        candidate_lines.extend(
+            line for line in rx.raw_transcription.splitlines() if line and line.strip()
+        )
+    if rx.document_blocks:
+        candidate_lines.extend(b.text for b in rx.document_blocks if b.text and b.text.strip())
+
+    for line in candidate_lines:
+        norm = _normalize(line)
+        if _ADVICE_RE.search(norm):
+            _maybe_add_advice(line)
+            continue
+        med = _extract_medicine_from_line(line, avg_score=0.8)
+        if med is not None:
+            _maybe_add_med(med, force_uncertain=True)
+
+    return rx.model_copy(
+        update={
+            "medicines": rescued_meds,
+            "advice": "\n".join(advice_parts) if advice_parts else None,
+            "unreadable_notes": kept_notes,
         }
     )

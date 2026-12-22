@@ -10,6 +10,7 @@ import {
   FileType,
   Loader2,
   PenLine,
+  RotateCcw,
   ScanEye,
   SlidersHorizontal,
 } from 'lucide-react'
@@ -40,6 +41,8 @@ interface ResultViewProps {
   flush: () => Promise<void>
   onTemplate: (t: TemplateName, customId?: string | null) => Promise<void>
   onSavedTemplatesChanged: () => void
+  retrying?: boolean
+  onRetry?: () => void
   onDownload: (f: ExportFormat) => void
   onToast?: (msg: string, tone?: 'error' | 'success') => void
 }
@@ -133,6 +136,8 @@ export function ResultView({
   flush,
   onTemplate,
   onSavedTemplatesChanged,
+  retrying = false,
+  onRetry,
   onDownload,
   onToast,
 }: ResultViewProps) {
@@ -239,6 +244,18 @@ export function ResultView({
                 <SlidersHorizontal className="size-3.5" aria-hidden />
                 <span className="hidden sm:inline">Customize</span>
               </button>
+              {onRetry && (
+                <button
+                  type="button"
+                  disabled={retrying}
+                  onClick={onRetry}
+                  title="Re-run extraction on this prescription"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-input bg-background px-2.5 text-sm font-medium text-foreground transition hover:bg-muted disabled:opacity-60"
+                >
+                  <RotateCcw className={cn('size-3.5', retrying && 'animate-spin')} aria-hidden />
+                  <span className="hidden sm:inline">Retry</span>
+                </button>
+              )}
               <DownloadMenu onDownload={onDownload} />
             </div>
           </div>
